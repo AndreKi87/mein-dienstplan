@@ -1,0 +1,408 @@
+"use strict";
+
+const CFG = window.DIENSTPLAN_CONFIG;
+const TZ = CFG.timeZone;
+const SCOPE = "https://www.googleapis.com/auth/calendar.events";
+const API = "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(CFG.calendarId);
+const DEMO = !CFG.clientId || new URLSearchParams(location.search).has("demo");
+const DEMO_MSG = "Demo-Modus: Schichten werden nur auf diesem Gerät gespeichert, nicht im Google Kalender.";
+
+// Die Schichten. Titel und Zeiten passen zu den bestehenden Terminen im Kalender.
+const SHIFTS = {
+  frueh:  { label: "Früh",   title: "Frühdienst Sandra",  start: "06:30", end: "14:00", nextDay: false, cls: "frueh" },
+  spaet:  { label: "Spät",   title: "Spätdienst Sandra",  start: "12:30", end: "20:15", nextDay: false, cls: "spaet" },
+  nacht:  { label: "Nacht",  title: "Nachtdienst Sandra", start: "19:45", end: "06:45", nextDay: true,  cls: "nacht" },
+  urlaub: { label: "Urlaub", title: "Urlaub Sandra",      allDay: true, cls: "urlaub" },
+};
+const WORK_SHIFTS = ["frueh", "spaet", "nacht"];
+const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const WEEKDAYS_LONG = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+
+// ---------- Datum-Hilfen (alles als "JJJJ-MM-TT", gerechnet in UTC, damit Sommerzeit nicht stört) ----------
+const pad = (n) => String(n).padStart(2, "0");
+const ymd = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+const parse = (s) => new Date(s + "T00:00:00Z");
+const addDays = (s, n) => { const d = parse(s); d.setUTCDate(d.getUTCDate() + n); return ymd(d); };
+const todayStr = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const prettyDate = (s) => { const d = parse(s); return `${WEEKDAYS_LONG[d.getUTCDay()]}, ${d.getUTCDate()}. ${MONTHS[d.getUTCMonth()]}`; };
+const shortDate = (s) => { const d = parse(s); return `${d.getUTCDate()}.${d.getUTCMonth() + 1}.`; };
+
+function shiftOf(ev) {
+  for (const [key, s] of Object.entries(SHIFTS)) if ((ev.summary || "").trim() === s.title) return key;
+  return null;
+}
+
+// ---------- Zustand ----------
+const state = {
+  year: 0, month: 0,           // angezeigter Monat (month: 0–11)
+  events: [],                  // geladene Termine
+  byDay: {},                   // "JJJJ-MM-TT" -> [{ev, key}]
+  stamp: null,                 // gewählte Schicht im Schnell-Modus
+  sheetDay: null,
+  busy: false,
+};
+
+// ---------- Google-Anmeldung ----------
+let tokenClient = null;
+let pendingToken = null;
+
+function savedToken() {
+  try {
+    const t = JSON.parse(localStorage.getItem("dp_token") || "null");
+    if (t && t.expires > Date.now() + 60_000) return t.access_token;
+  } catch (_) {}
+  return null;
+}
+
+window.onGoogleLoaded = function () {
+  if (DEMO || !window.google) return;
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: CFG.clientId,
+    scope: SCOPE,
+    callback: (resp) => {
+      const p = pendingToken; pendingToken = null;
+      if (resp.error) { p && p.reject(new Error(resp.error)); return; }
+      localStorage.setItem("dp_token", JSON.stringify({ access_token: resp.access_token, expires: Date.now() + resp.expires_in * 1000 }));
+      localStorage.setItem("dp_connected", "1");
+      p && p.resolve(resp.access_token);
+    },
+    error_callback: (err) => { const p = pendingToken; pendingToken = null; p && p.reject(new Error(err.type || "popup")); },
+  });
+};
+
+function requestToken() {
+  return new Promise((resolve, reject) => {
+    if (!tokenClient) { reject(new Error("Google ist noch nicht geladen")); return; }
+    pendingToken = { resolve, reject };
+    tokenClient.requestAccessToken({ prompt: localStorage.getItem("dp_connected") ? "" : "consent" });
+  });
+}
+
+function showLogin(show) {
+  document.getElementById("loginBox").hidden = !show;
+}
+
+async function connect() {
+  try {
+    await requestToken();
+    showLogin(false);
+    await loadMonth();
+  } catch (e) {
+    toast("Anmeldung hat nicht geklappt. Bitte nochmal versuchen.");
+  }
+}
+
+// ---------- Kalender-Zugriff ----------
+async function api(method, path, body) {
+  if (DEMO) return demoApi(method, path, body);
+  let token = savedToken();
+  if (!token) { showLogin(true); throw new Error("login"); }
+  const res = await fetch(API + path, {
+    method,
+    headers: { Authorization: "Bearer " + token, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401) { localStorage.removeItem("dp_token"); showLogin(true); throw new Error("login"); }
+  if (!res.ok && res.status !== 410) throw new Error("Fehler " + res.status);
+  return res.status === 204 || method === "DELETE" ? null : res.json();
+}
+
+function eventBody(key, day, untilDay) {
+  const s = SHIFTS[key];
+  if (s.allDay) {
+    return {
+      summary: s.title,
+      start: { date: day },
+      end: { date: addDays(untilDay || day, 1) },
+      transparency: "transparent",
+      reminders: { useDefault: false },
+    };
+  }
+  return {
+    summary: s.title,
+    start: { dateTime: `${day}T${s.start}:00`, timeZone: TZ },
+    end: { dateTime: `${s.nextDay ? addDays(day, 1) : day}T${s.end}:00`, timeZone: TZ },
+    reminders: { useDefault: false },
+  };
+}
+
+async function loadMonth() {
+  const first = `${state.year}-${pad(state.month + 1)}-01`;
+  const gridStart = addDays(first, -((parse(first).getUTCDay() + 6) % 7));
+  const gridEnd = addDays(gridStart, 42);
+  const q = new URLSearchParams({
+    timeMin: parse(addDays(gridStart, -1)).toISOString(),
+    timeMax: parse(addDays(gridEnd, 1)).toISOString(),
+    singleEvents: "true",
+    maxResults: "2500",
+    timeZone: TZ,
+  });
+  setBusy(true);
+  try {
+    const data = await api("GET", "/events?" + q.toString());
+    state.events = (data.items || []).filter((e) => e.status !== "cancelled");
+    banner(DEMO ? DEMO_MSG : null);
+  } catch (e) {
+    if (e.message !== "login") banner("Kalender konnte nicht geladen werden. Internet da?");
+  } finally {
+    setBusy(false);
+    indexEvents();
+    render();
+  }
+}
+
+function indexEvents() {
+  state.byDay = {};
+  for (const ev of state.events) {
+    const key = shiftOf(ev);
+    if (!key) continue;
+    if (ev.start.date) {
+      for (let d = ev.start.date; d < ev.end.date; d = addDays(d, 1)) (state.byDay[d] ||= []).push({ ev, key });
+    } else {
+      const d = ev.start.dateTime.slice(0, 10);
+      (state.byDay[d] ||= []).push({ ev, key });
+    }
+  }
+}
+
+// Eine Schicht für einen Tag setzen. Eine andere Schicht am selben Tag wird ersetzt.
+async function setShift(day, key) {
+  const existing = (state.byDay[day] || []).filter((x) => WORK_SHIFTS.includes(x.key));
+  if (existing.length === 1 && existing[0].key === key) return;
+  setBusy(true);
+  try {
+    for (const x of existing) await api("DELETE", "/events/" + encodeURIComponent(x.ev.id));
+    const created = await api("POST", "/events", eventBody(key, day));
+    state.events = state.events.filter((e) => !existing.some((x) => x.ev.id === e.id));
+    state.events.push(created);
+    indexEvents(); render();
+    toast(`${SHIFTS[key].label} am ${shortDate(day)} eingetragen`);
+  } catch (e) {
+    if (e.message !== "login") toast("Speichern hat nicht geklappt");
+    await loadMonth();
+  } finally { setBusy(false); }
+}
+
+async function clearDay(day) {
+  const existing = (state.byDay[day] || []).filter((x) => WORK_SHIFTS.includes(x.key));
+  if (!existing.length) return;
+  await removeEvents(existing.map((x) => x.ev), `Schicht am ${shortDate(day)} gelöscht`);
+}
+
+async function removeEvents(evs, msg) {
+  setBusy(true);
+  try {
+    for (const ev of evs) await api("DELETE", "/events/" + encodeURIComponent(ev.id));
+    state.events = state.events.filter((e) => !evs.some((x) => x.id === e.id));
+    indexEvents(); render();
+    toast(msg);
+  } catch (e) {
+    if (e.message !== "login") toast("Löschen hat nicht geklappt");
+    await loadMonth();
+  } finally { setBusy(false); }
+}
+
+async function addVacation(from, to) {
+  if (to < from) { toast("Das Ende liegt vor dem Anfang"); return; }
+  setBusy(true);
+  try {
+    const created = await api("POST", "/events", eventBody("urlaub", from, to));
+    state.events.push(created);
+    indexEvents(); render();
+    toast(from === to ? `Urlaub am ${shortDate(from)} eingetragen` : `Urlaub ${shortDate(from)} bis ${shortDate(to)} eingetragen`);
+  } catch (e) {
+    if (e.message !== "login") toast("Speichern hat nicht geklappt");
+  } finally { setBusy(false); }
+}
+
+// ---------- Anzeige ----------
+function render() {
+  document.getElementById("monthLabel").textContent = `${MONTHS[state.month]} ${state.year}`;
+  const first = `${state.year}-${pad(state.month + 1)}-01`;
+  const gridStart = addDays(first, -((parse(first).getUTCDay() + 6) % 7));
+  const today = todayStr();
+  const grid = document.getElementById("grid");
+  grid.innerHTML = "";
+  const counts = { frueh: 0, spaet: 0, nacht: 0, urlaub: 0 };
+
+  for (let i = 0; i < 42; i++) {
+    const day = addDays(gridStart, i);
+    const d = parse(day);
+    const inMonth = d.getUTCMonth() === state.month;
+    if (i >= 35 && !inMonth && i % 7 === 0) break; // keine leere sechste Zeile
+    const cell = document.createElement("button");
+    cell.className = "day" + (inMonth ? "" : " other") + (day === today ? " today" : "") + (d.getUTCDay() % 6 === 0 ? " weekend" : "");
+    cell.dataset.day = day;
+    const num = document.createElement("span");
+    num.className = "num";
+    num.textContent = d.getUTCDate();
+    cell.appendChild(num);
+    const entries = state.byDay[day] || [];
+    const seen = new Set();
+    for (const { key } of entries) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const tag = document.createElement("span");
+      tag.className = "tag " + SHIFTS[key].cls;
+      tag.textContent = SHIFTS[key].label;
+      cell.appendChild(tag);
+      if (inMonth) counts[key]++;
+    }
+    if (entries.length) cell.classList.add("has-" + entries[0].key);
+    cell.addEventListener("click", () => onDayTap(day));
+    grid.appendChild(cell);
+  }
+
+  document.getElementById("summary").textContent =
+    `Diesen Monat: ${counts.frueh}× Früh · ${counts.spaet}× Spät · ${counts.nacht}× Nacht · ${counts.urlaub} Tage Urlaub`;
+  renderStamps();
+}
+
+function renderStamps() {
+  const box = document.getElementById("stamps");
+  box.innerHTML = "";
+  const opts = [...WORK_SHIFTS.map((k) => ({ key: k, label: SHIFTS[k].label, cls: SHIFTS[k].cls })), { key: "frei", label: "Frei", cls: "frei" }];
+  for (const o of opts) {
+    const b = document.createElement("button");
+    b.className = "stamp " + o.cls + (state.stamp === o.key ? " active" : "");
+    b.textContent = o.label;
+    b.addEventListener("click", () => {
+      state.stamp = state.stamp === o.key ? null : o.key;
+      document.getElementById("stampHint").textContent = state.stamp
+        ? (state.stamp === "frei" ? "Tage antippen, um die Schicht zu löschen" : `Tage antippen für ${o.label}`)
+        : "Schicht wählen, dann Tage antippen";
+      renderStamps();
+    });
+    box.appendChild(b);
+  }
+}
+
+function onDayTap(day) {
+  if (state.busy) return;
+  if (state.stamp === "frei") clearDay(day);
+  else if (state.stamp) setShift(day, state.stamp);
+  else openSheet(day);
+}
+
+function openSheet(day) {
+  state.sheetDay = day;
+  document.getElementById("sheetTitle").textContent = prettyDate(day);
+  const ex = document.getElementById("sheetExisting");
+  ex.innerHTML = "";
+  const seen = new Set();
+  for (const { ev, key } of state.byDay[day] || []) {
+    if (seen.has(ev.id)) continue;
+    seen.add(ev.id);
+    const row = document.createElement("div");
+    row.className = "existing " + SHIFTS[key].cls;
+    const s = SHIFTS[key];
+    const when = s.allDay
+      ? (ev.end.date === addDays(ev.start.date, 1) ? "ganztägig" : `${shortDate(ev.start.date)} bis ${shortDate(addDays(ev.end.date, -1))}`)
+      : `${s.start} – ${s.end} Uhr`;
+    row.innerHTML = `<span><b>${s.title}</b><br><small>${when}</small></span>`;
+    const del = document.createElement("button");
+    del.className = "danger";
+    del.textContent = "Löschen";
+    del.addEventListener("click", async () => { closeSheet(); await removeEvents([ev], `${s.label} gelöscht`); });
+    row.appendChild(del);
+    ex.appendChild(row);
+  }
+
+  const btns = document.getElementById("sheetButtons");
+  btns.innerHTML = "";
+  for (const key of [...WORK_SHIFTS, "urlaub"]) {
+    const s = SHIFTS[key];
+    const b = document.createElement("button");
+    b.className = "choice " + s.cls;
+    b.innerHTML = `<b>${s.label}</b><small>${s.allDay ? "ganztägig" : `${s.start} – ${s.end}`}</small>`;
+    b.addEventListener("click", () => {
+      if (key === "urlaub") {
+        const box = document.getElementById("vacationBox");
+        box.hidden = false;
+        const inp = document.getElementById("vacationEnd");
+        inp.min = day; inp.value = day;
+      } else { closeSheet(); setShift(day, key); }
+    });
+    btns.appendChild(b);
+  }
+  document.getElementById("vacationBox").hidden = true;
+  document.getElementById("sheet").hidden = false;
+  document.getElementById("sheetBackdrop").hidden = false;
+}
+
+function closeSheet() {
+  document.getElementById("sheet").hidden = true;
+  document.getElementById("sheetBackdrop").hidden = true;
+}
+
+function setBusy(b) { state.busy = b; document.body.classList.toggle("busy", b); }
+
+let toastTimer;
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 2500);
+}
+function banner(msg) {
+  const b = document.getElementById("banner");
+  b.hidden = !msg; b.textContent = msg || "";
+}
+
+function changeMonth(delta) {
+  state.month += delta;
+  if (state.month < 0) { state.month = 11; state.year--; }
+  if (state.month > 11) { state.month = 0; state.year++; }
+  render();
+  loadMonth();
+}
+
+// ---------- Demo-Modus (ohne Google, speichert nur im Browser) ----------
+function demoApi(method, path, body) {
+  const all = JSON.parse(localStorage.getItem("dp_demo") || "[]");
+  const save = () => localStorage.setItem("dp_demo", JSON.stringify(all));
+  if (method === "GET") return Promise.resolve({ items: all.map(demoNormalize) });
+  if (method === "POST") {
+    const ev = { ...body, id: "demo" + Date.now() + Math.random().toString(36).slice(2, 6), status: "confirmed" };
+    all.push(ev); save();
+    return Promise.resolve(demoNormalize(ev));
+  }
+  if (method === "DELETE") {
+    const id = decodeURIComponent(path.split("/").pop());
+    const i = all.findIndex((e) => e.id === id);
+    if (i >= 0) all.splice(i, 1);
+    save();
+    return Promise.resolve(null);
+  }
+}
+function demoNormalize(ev) {
+  if (ev.start.date) return ev;
+  return { ...ev, start: { ...ev.start, dateTime: ev.start.dateTime + "+01:00" }, end: { ...ev.end, dateTime: ev.end.dateTime + "+01:00" } };
+}
+
+// ---------- Start ----------
+function init() {
+  const t = todayStr();
+  state.year = +t.slice(0, 4);
+  state.month = +t.slice(5, 7) - 1;
+  document.getElementById("prev").addEventListener("click", () => changeMonth(-1));
+  document.getElementById("next").addEventListener("click", () => changeMonth(1));
+  document.getElementById("monthLabel").addEventListener("click", () => {
+    const n = todayStr(); state.year = +n.slice(0, 4); state.month = +n.slice(5, 7) - 1; render(); loadMonth();
+  });
+  document.getElementById("loginBtn").addEventListener("click", connect);
+  document.getElementById("sheetClose").addEventListener("click", closeSheet);
+  document.getElementById("sheetBackdrop").addEventListener("click", closeSheet);
+  document.getElementById("vacationSave").addEventListener("click", () => {
+    const from = state.sheetDay, to = document.getElementById("vacationEnd").value || from;
+    closeSheet(); addVacation(from, to);
+  });
+
+  if (DEMO) banner(DEMO_MSG);
+  render();
+  if (DEMO || savedToken()) loadMonth(); else showLogin(true);
+
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
+}
+
+init();

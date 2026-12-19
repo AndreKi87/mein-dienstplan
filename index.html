@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f3a5f">
+  <title>Dienstplan Sandra</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <button class="nav" id="prev" aria-label="Vorheriger Monat">‹</button>
+    <button class="month" id="monthLabel" aria-label="Zum heutigen Monat"></button>
+    <button class="nav" id="next" aria-label="Nächster Monat">›</button>
+  </header>
+
+  <div class="banner" id="banner" hidden></div>
+
+  <section class="login" id="loginBox" hidden>
+    <p>Damit die Schichten im Google Kalender landen, einmal mit Google verbinden.</p>
+    <button class="primary" id="loginBtn">Mit Google verbinden</button>
+  </section>
+
+  <main>
+    <div class="weekdays">
+      <span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span>
+    </div>
+    <div class="grid" id="grid"></div>
+    <div class="summary" id="summary"></div>
+  </main>
+
+  <footer class="stampbar">
+    <div class="stamp-hint" id="stampHint">Schicht wählen, dann Tage antippen</div>
+    <div class="stamps" id="stamps"></div>
+  </footer>
+
+  <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+  <section class="sheet" id="sheet" hidden aria-modal="true" role="dialog">
+    <h2 id="sheetTitle"></h2>
+    <div id="sheetExisting"></div>
+    <div class="sheet-buttons" id="sheetButtons"></div>
+    <div class="vacation" id="vacationBox" hidden>
+      <label>Urlaub bis einschließlich
+        <input type="date" id="vacationEnd">
+      </label>
+      <button class="primary" id="vacationSave">Urlaub eintragen</button>
+    </div>
+    <button class="secondary" id="sheetClose">Schließen</button>
+  </section>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer onload="window.onGoogleLoaded && window.onGoogleLoaded()"></script>
+</body>
+</html>
