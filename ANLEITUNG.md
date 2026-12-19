@@ -16,7 +16,10 @@ Sie trägt Schichten direkt in den Google-Kalender **„Dienstplan Sandra“** e
 - **Schnell eintragen:** Unten z. B. „Früh“ antippen, dann nacheinander alle Früh-Tage antippen. „Frei“ löscht die Schicht an einem Tag. Nochmal auf den Knopf tippen beendet das.
 - Eine neue Schicht am selben Tag ersetzt die alte (z. B. Früh → Spät).
 - Auf den Monatsnamen tippen springt zurück zum heutigen Monat.
-- **📷 Foto-Import:** Monat wählen, Papier-Dienstplan fotografieren. Die Schichten werden im Handy erkannt (nichts wird hochgeladen). Danach kommt eine Liste aller Tage zum Prüfen, erst „Eintragen“ schreibt in den Kalender. Klappt am besten mit geradem, hellem Foto von nur einem Monat. Erkannt werden Listen (Datum + Kürzel) und Tabellen (Tage 1–31 oben, Kürzel darunter).
+- **📷 Foto-Import:** Monat wählen, Papier-Dienstplan fotografieren. Die Schichten werden im Handy erkannt (nichts wird hochgeladen). Danach kommt eine Liste aller Tage zum Prüfen, erst „Eintragen“ schreibt in den Kalender. Klappt am besten mit geradem, hellem Foto von nur einem Monat. Erkannt werden:
+  - **Dienstplan-Programm mit allen Kolleginnen** (wie auf der Station): Die App sucht den Namen aus den Einstellungen (Standard „Sandra“) und liest nur diese Zeile. Am zuverlässigsten, wenn Sandras Zeile im Programm angeklickt (blau markiert) ist und der ganze Monat aufs Foto passt.
+  - Listen (Datum + Kürzel) und Tabellen für eine Person (Tage 1–31 oben, Kürzel darunter).
+  - Sind die Tage um einen verrutscht, helfen in der Prüfliste die Knöpfe „alles 1 Tag früher/später“.
 - **⚙ Einstellungen:** Titel, Beginn und Ende jeder Schicht ändern sowie die Kürzel, die auf dem Papierplan stehen (z. B. „F, FD“). Gilt für neue Einträge und wird auf dem jeweiligen Handy gespeichert.
 
 ---

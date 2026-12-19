@@ -111,7 +111,9 @@ function parseRoster(data, year, month) {
   let mode = "datiert";
   if (Object.keys(found).length < 3) {
     const seq = lines.flat().filter((x) => x.type === "code");
-    if (seq.length >= 7) {
+    const codeLines = lines.filter((l) => l.some((x) => x.type === "code")).length;
+    // nur bei einem Plan für eine Person; bei Tabellen mit vielen Namen wäre das Raten
+    if (seq.length >= 7 && seq.length <= daysInMonth + 3 && codeLines <= 4) {
       mode = "reihenfolge";
       seq.slice(0, daysInMonth).forEach((c, idx) => { found[dayStr(idx + 1)] = c.key; });
     } else mode = "nichts";
@@ -162,7 +164,8 @@ async function getWorker() {
 
 async function prepareImage(file) {
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const scale = Math.min(2400 / Math.max(bmp.width, bmp.height), 3);
+  const big = Math.max(bmp.width, bmp.height);
+  const scale = big < 2400 ? Math.min(2400 / big, 3) : Math.min(1, 4000 / big);
   const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
   const c = document.createElement("canvas");
   c.width = w; c.height = h;
@@ -181,6 +184,211 @@ async function prepareImage(file) {
   for (let i = 0; i < d.length; i += 4) { const v = ((d[i] - lo) / span) * 255; d[i] = d[i + 1] = d[i + 2] = v; }
   ctx.putImageData(img, 0, 0);
   return c;
+}
+
+// ---------- Tabelle mit vielen Personen: nur Sandras Zeile lesen ----------
+// Sucht den Namen (Einstellungen) im Bild, erkennt die Spaltenlinien in den Nachbarzeilen
+// und liest dann jede Zelle von Sandras Zeile einzeln.
+function grayOf(canvas) {
+  const { width: w, height: h } = canvas;
+  const d = canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  const g = new Uint8Array(w * h);
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = d[i];
+  return { w, h, g };
+}
+
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...new Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+
+function findNameWord(data) {
+  const name = normTok(SETTINGS_NAME());
+  if (!name) return null;
+  for (const ln of data.lines || []) {
+    const words = ln.words || [];
+    const hit = words.find((w) => { const t = normTok(w.text || ""); return t.includes(name) || (name.length >= 5 && editDistance(t, name) <= 1); });
+    if (hit) {
+      const right = Math.max(...words.filter((w) => w.bbox.x1 <= hit.bbox.x1 + 5).map((w) => w.bbox.x1));
+      return { bbox: hit.bbox, right };
+    }
+  }
+  return null;
+}
+
+// Schrift-Flecken in einem waagerechten Streifen finden. Hintergrund = Median je Spalte
+// (geglättet), Schrift = deutlich hellere oder dunklere Pixel. Funktioniert bei farbigen Zellen.
+function rowBlobs(img, y0, y1, xFrom) {
+  const { w, g } = img;
+  const H = y1 - y0, W = w - xFrom;
+  const colMed = new Float32Array(W);
+  const tmp = new Array(H);
+  for (let x = 0; x < W; x++) {
+    for (let y = 0; y < H; y++) tmp[y] = g[(y0 + y) * w + xFrom + x];
+    tmp.sort((p, q) => p - q);
+    colMed[x] = tmp[H >> 1];
+  }
+  const R = 20, bg = new Float32Array(W), win = [];
+  for (let x = 0; x < W; x++) {
+    win.length = 0;
+    for (let k = Math.max(0, x - R); k <= Math.min(W - 1, x + R); k++) win.push(colMed[k]);
+    win.sort((p, q) => p - q);
+    bg[x] = win[win.length >> 1];
+  }
+  const mask = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
+    if (Math.abs(g[(y0 + y) * w + xFrom + x] - bg[x]) > 50) mask[y * W + x] = 1;
+  // senkrechte Tabellenlinien entfernen (Spalte fast durchgehend „Schrift“)
+  for (let x = 0; x < W; x++) {
+    let c = 0;
+    for (let y = 0; y < H; y++) c += mask[y * W + x];
+    if (c > H * 0.85) for (let y = 0; y < H; y++) mask[y * W + x] = 0;
+  }
+  const seen = new Uint8Array(W * H), blobs = [], stack = [];
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i] || seen[i]) continue;
+    let n = 0, bx0 = W, bx1 = 0, by0 = H, by1 = 0;
+    stack.push(i); seen[i] = 1;
+    while (stack.length) {
+      const j = stack.pop(), x = j % W, y = (j / W) | 0;
+      n++; if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+        const k = yy * W + xx;
+        if (mask[k] && !seen[k]) { seen[k] = 1; stack.push(k); }
+      }
+    }
+    if (n >= 6) blobs.push({ x0: bx0 + xFrom, x1: bx1 + xFrom, y0: by0 + y0, y1: by1 + y0, n, cx: (bx0 + bx1) / 2 + xFrom });
+  }
+  return { blobs, bg, xFrom };
+}
+
+// Zellen-Bild für die Texterkennung: Schrift schwarz auf weiß, 48 px hoch
+function blobCanvas(img, bg, xFrom, x0, x1, y0, y1) {
+  const { w, g } = img;
+  const pad = 14, scale = 40 / (y1 - y0 + 1);
+  const cw = Math.round((x1 - x0 + 1) * scale) + pad * 2, ch = 40 + pad * 2;
+  const ink = new Uint8Array(cw * ch);
+  for (let yy = 0; yy < ch; yy++) for (let xx = 0; xx < cw; xx++) {
+    const sx = Math.round(x0 + (xx - pad) / scale), sy = Math.round(y0 + (yy - pad) / scale);
+    if (sx >= x0 - 1 && sx <= x1 + 1 && sy >= y0 - 1 && sy <= y1 + 1 && Math.abs(g[sy * w + sx] - bg[sx - xFrom]) > 35) ink[yy * cw + xx] = 1;
+  }
+  // Striche etwas dicker machen, damit dünne Bildschirmschrift durchgehend ist
+  const c = document.createElement("canvas");
+  c.width = cw; c.height = ch;
+  const ctx = c.getContext("2d");
+  const id = ctx.createImageData(cw, ch);
+  for (let yy = 0; yy < ch; yy++) for (let xx = 0; xx < cw; xx++) {
+    let on = 0;
+    for (let dy = -1; dy <= 1 && !on; dy++) for (let dx = -1; dx <= 1 && !on; dx++) {
+      const X = xx + dx, Y = yy + dy;
+      if (X >= 0 && Y >= 0 && X < cw && Y < ch && ink[Y * cw + X]) on = 1;
+    }
+    const k = (yy * cw + xx) * 4, v = on ? 0 : 255;
+    id.data[k] = id.data[k + 1] = id.data[k + 2] = v; id.data[k + 3] = 255;
+  }
+  ctx.putImageData(id, 0, 0);
+  return c;
+}
+
+const median = (arr) => { const s = [...arr].sort((p, q) => p - q); return s[Math.floor(s.length / 2)]; };
+
+async function readNameRow(canvas, data, worker, year, month) {
+  const hit = findNameWord(data);
+  if (!hit) return null;
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const img = grayOf(canvas);
+  const nameH = hit.bbox.y1 - hit.bbox.y0;
+  const cy = (hit.bbox.y0 + hit.bbox.y1) / 2;
+  // 1. Grob: Streifen in Höhe des Namens, Flecken rechts vom Namen
+  let y0 = Math.max(0, Math.round(cy - nameH * 0.6)), y1 = Math.min(img.h, Math.round(cy + nameH * 0.6));
+  let { blobs, bg, xFrom } = rowBlobs(img, y0, y1, Math.round(hit.right + 2));
+  const tall = (b) => b.y1 - b.y0 + 1;
+  // senkrechte Linien und waagerechte Linien/Ränder (sehr breit, flach) weg
+  const flat = (b) => b.x1 - b.x0 > (y1 - y0) * 2.5;
+  blobs = blobs.filter((b) => !(b.x1 - b.x0 < 4 && tall(b) > (y1 - y0) * 0.8) && !flat(b)).sort((p, q) => p.cx - q.cx);
+  // Rest des Namens (z. B. Vorname) überspringen: Flecken direkt hinter dem Namen ohne große Lücke
+  const h0 = median(blobs.filter((b) => tall(b) > (y1 - y0) * 0.3).map(tall).concat([nameH * 0.5]));
+  let edge = hit.right;
+  while (blobs.length && blobs[0].x0 - edge < h0 * 1.5 && blobs[0].x0 < hit.right + h0 * 8) { edge = Math.max(edge, blobs[0].x1); blobs.shift(); }
+  const letters = blobs.filter((b) => tall(b) > (y1 - y0) * 0.35);
+  if (letters.length < 3) return null;
+  const textH = median(letters.map(tall));
+  // 2. Fein: Streifen genau auf Buchstabenhöhe, damit Tabellenlinien oben/unten draußen bleiben
+  const ly = median(letters.map((b) => (b.y0 + b.y1) / 2));
+  y0 = Math.max(0, Math.round(ly - textH * 0.75)); y1 = Math.min(img.h, Math.round(ly + textH * 0.75));
+  ({ blobs, bg, xFrom } = rowBlobs(img, y0, y1, Math.round(edge + textH * 0.5)));
+  // dünne senkrechte Striche = Tabellenlinien, sehr breite Flecken = Ränder
+  blobs = blobs.filter((b) => !(b.x1 - b.x0 > textH * 3)).sort((p, q) => p.cx - q.cx);
+  if (blobs.length < 3) return null;
+  // Teile eines Buchstabens zusammenfassen (dünne Schrift zerfällt manchmal in Stücke)
+  const merged = [];
+  for (const b of blobs) {
+    const last = merged[merged.length - 1];
+    if (last && b.x0 - last.x1 < textH * 0.35) { last.x1 = Math.max(last.x1, b.x1); last.y0 = Math.min(last.y0, b.y0); last.y1 = Math.max(last.y1, b.y1); last.cx = (last.x0 + last.x1) / 2; }
+    else merged.push({ ...b });
+  }
+  blobs = merged.filter((b) => !(b.x1 - b.x0 + 1 < textH * 0.3 && tall(b) > textH * 0.7));
+  if (blobs.length < 3) return null;
+  // 3. Spaltenbreite: typischer Abstand benachbarter Flecken (Punkte in leeren Zellen helfen dabei)
+  const big = blobs.filter((b) => tall(b) >= textH * 0.6);
+  const diffs = big.slice(1).map((b, i) => b.cx - big[i].cx).filter((d) => d > textH * 1.5);
+  if (diffs.length < 2) return null;
+  const minD = Math.min(...diffs);
+  let P = median(diffs.filter((d) => d < minD * 1.5));
+  let c0 = big[0].cx;
+  // Spalte je Fleck; einmal nachjustieren (Ausgleichsgerade), falls das Foto leicht verzerrt ist
+  for (let pass = 0; pass < 2; pass++) {
+    for (const b of blobs) b.col = Math.round((b.cx - c0) / P);
+    const n = blobs.length, sx = blobs.reduce((t, b) => t + b.col, 0), sy = blobs.reduce((t, b) => t + b.cx, 0);
+    const sxx = blobs.reduce((t, b) => t + b.col * b.col, 0), sxy = blobs.reduce((t, b) => t + b.col * b.cx, 0);
+    const den = n * sxx - sx * sx;
+    if (den > 0) { P = (n * sxy - sx * sy) / den; c0 = (sy - P * sx) / n; }
+  }
+  const groups = [];
+  for (const b of blobs) {
+    const gr = groups.find((x) => x.col === b.col);
+    if (gr) { gr.x0 = Math.min(gr.x0, b.x0); gr.x1 = Math.max(gr.x1, b.x1); gr.y0 = Math.min(gr.y0, b.y0); gr.y1 = Math.max(gr.y1, b.y1); }
+    else groups.push({ ...b });
+  }
+  // 4. Erste Spalte = Tag 1 (lässt sich in der Prüfliste verschieben)
+  const minCol = Math.min(...groups.map((x) => x.col));
+  let lastIdx = 0;
+  for (const gr of groups) { gr.col -= minCol; lastIdx = Math.max(lastIdx, gr.col); }
+  const shift = lastIdx >= daysInMonth ? lastIdx - daysInMonth + 1 : 0;
+
+  const codes = codeTable();
+  const chars = [...new Set(Object.keys(codes).filter((k) => /^[a-z0-9]{1,3}$/.test(k)).join("").split(""))];
+  const whitelist = [...new Set(chars.flatMap((ch) => [ch, ch.toUpperCase()]))].join("");
+  await worker.setParameters({ tessedit_pageseg_mode: "8", tessedit_char_whitelist: whitelist });
+  const found = {};
+  try {
+    let i = 0;
+    for (const gr of groups) {
+      i++;
+      const day = gr.col + 1 - shift;
+      if (day < 1 || day > daysInMonth) continue;
+      if (gr.y1 - gr.y0 + 1 < textH * 0.55) continue;     // Punkt = leer
+      impStatus(`Zeile „${SETTINGS_NAME()}“ wird gelesen … ${Math.round((i / groups.length) * 100)} %`);
+      const c = blobCanvas(img, bg, xFrom, gr.x0, gr.x1, gr.y0, gr.y1);
+      let hits = [];
+      // mehrere Leseversuche, bis ein bekanntes Kürzel herauskommt
+      for (const [psm, wl] of [["8", whitelist], ["10", whitelist], ["7", whitelist], ["10", ""]]) {
+        await worker.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: wl });
+        const { data: cd } = await worker.recognize(c);
+        hits = wordCodes((cd.text || "").trim(), codes);
+        if (hits.length) break;
+      }
+      if (hits.length) found[`${year}-${pad(month + 1)}-${pad(day)}`] = hits[0].key;
+    }
+  } finally {
+    await worker.setParameters({ tessedit_pageseg_mode: "6", tessedit_char_whitelist: "" });
+  }
+  return Object.keys(found).length >= 3 ? { found, mode: "zeile" } : null;
 }
 
 // ---------- Oberfläche ----------
@@ -206,10 +414,23 @@ async function onPhoto(file) {
     const canvas = await prepareImage(file);
     impStatus("Texterkennung wird geladen (beim ersten Mal etwas länger) …");
     const worker = await getWorker();
-    impStatus("Text wird erkannt …");
-    const { data } = await worker.recognize(canvas);
-    IMP.text = data.text || "";
-    IMP.result = parseRoster(data, IMP.year, IMP.month);
+    // 1. Namen suchen (linker Bildteil, verstreuter Text) → Zeile dieser Person lesen
+    impStatus(`Suche „${SETTINGS_NAME()}“ …`);
+    const left = document.createElement("canvas");
+    left.width = Math.round(canvas.width * 0.45); left.height = canvas.height;
+    left.getContext("2d").drawImage(canvas, 0, 0);
+    await worker.setParameters({ tessedit_pageseg_mode: "11" });
+    const { data: names } = await worker.recognize(left);
+    await worker.setParameters({ tessedit_pageseg_mode: "6" });
+    IMP.result = await readNameRow(canvas, names, worker, IMP.year, IMP.month);
+    IMP.text = names.text || "";
+    // 2. sonst: ganzer Text (Liste mit Datum oder Tabelle für eine Person)
+    if (!IMP.result) {
+      impStatus("Text wird erkannt …");
+      const { data } = await worker.recognize(canvas);
+      IMP.text = data.text || "";
+      IMP.result = parseRoster(data, IMP.year, IMP.month);
+    }
     // Kalender für den Monat laden, damit vorhandene Schichten angezeigt werden
     state.year = IMP.year; state.month = IMP.month;
     impStatus("Kalender wird geladen …");
@@ -233,7 +454,8 @@ function buildReview() {
   const recognized = Object.values(found).filter((k) => k !== "frei").length;
   $("impPhoto").src = IMP.imgUrl;
   $("impSummary").textContent =
-    mode === "nichts" ? "Auf dem Foto wurden keine Schichten erkannt. Du kannst sie unten trotzdem von Hand auswählen."
+    mode === "nichts" ? `Auf dem Foto wurden keine Schichten erkannt. Bei einer Tabelle mit allen Kolleginnen muss der Name „${SETTINGS_NAME()}“ (Einstellungen) lesbar sein. Du kannst die Schichten unten auch von Hand auswählen.`
+    : mode === "zeile" ? `${recognized} Schichten in der Zeile „${SETTINGS_NAME()}“ erkannt. Bitte mit dem Foto vergleichen und falls nötig ändern.`
     : mode === "reihenfolge" ? `${recognized} Schichten erkannt, aber ohne Datum. Sie sind der Reihe nach ab dem 1. ${MONTHS[IMP.month]} eingetragen. Bitte besonders genau prüfen.`
     : `${recognized} Schichten erkannt. Bitte mit dem Foto vergleichen und falls nötig ändern.`;
   $("impRaw").textContent = IMP.text || "(kein Text)";
@@ -258,6 +480,13 @@ function buildReview() {
     mark();
   }
   $("impReview").hidden = false;
+}
+
+// Falls die Spalten um einen Tag verrutscht sind: alle Auswahlen verschieben
+function shiftReview(delta) {
+  const sels = [...document.querySelectorAll("#impList select")];
+  const vals = sels.map((x) => x.value);
+  sels.forEach((x, i) => { x.value = vals[i - delta] ?? ""; x.dispatchEvent(new Event("change")); });
 }
 
 function reviewChoices() {
@@ -318,5 +547,7 @@ function initImport() {
   $("impCancel").addEventListener("click", closeImport);
   $("impCancel2").addEventListener("click", closeImport);
   $("impApply").addEventListener("click", applyImport);
+  $("impEarlier").addEventListener("click", () => shiftReview(-1));
+  $("impLater").addEventListener("click", () => shiftReview(1));
 }
 initImport();

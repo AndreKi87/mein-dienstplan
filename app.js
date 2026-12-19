@@ -16,9 +16,15 @@ const DEFAULT_SHIFTS = {
   urlaub: { label: "Urlaub", title: "Urlaub Sandra",      allDay: true, cls: "urlaub", codes: "U, UL, Url, Urlaub" },
 };
 const SHIFTS = {};
+let PLAN_NAME = "Sandra";
+const SETTINGS_NAME = () => PLAN_NAME;
 function loadSettings() {
   let saved = {};
-  try { saved = JSON.parse(localStorage.getItem("dp_settings") || "{}").shifts || {}; } catch (_) {}
+  try {
+    const all = JSON.parse(localStorage.getItem("dp_settings") || "{}");
+    saved = all.shifts || {};
+    PLAN_NAME = all.name || "Sandra";
+  } catch (_) {}
   for (const [key, def] of Object.entries(DEFAULT_SHIFTS)) {
     const s = { ...def, ...(saved[key] || {}) };
     // Frühere Titel merken, damit alte Termine weiter erkannt werden
@@ -374,6 +380,7 @@ function changeMonth(delta) {
 
 // ---------- Einstellungen ----------
 function openSettings() {
+  document.getElementById("setName").value = PLAN_NAME;
   const box = document.getElementById("settingsShifts");
   box.innerHTML = "";
   for (const [key, s] of Object.entries(SHIFTS)) {
@@ -420,7 +427,8 @@ function saveSettings() {
     }
     out[key] = { ...(old[key] || {}), ...entry };
   }
-  localStorage.setItem("dp_settings", JSON.stringify({ shifts: out }));
+  const name = document.getElementById("setName").value.trim() || "Sandra";
+  localStorage.setItem("dp_settings", JSON.stringify({ shifts: out, name }));
   loadSettings();
   document.getElementById("settings").hidden = true;
   indexEvents(); render();
@@ -428,6 +436,7 @@ function saveSettings() {
 }
 
 function resetSettings() {
+  document.getElementById("setName").value = "Sandra";
   for (const card of document.querySelectorAll("#settingsShifts .set-shift")) {
     const def = DEFAULT_SHIFTS[card.dataset.key];
     card.querySelector('[data-f="title"]').value = def.title;
