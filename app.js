@@ -13,7 +13,7 @@ const DEFAULT_SHIFTS = {
   frueh:  { label: "Früh",   title: "Frühdienst Sandra",  start: "06:30", end: "14:00", cls: "frueh", color: "#4ad3db", codes: "F, FD, Früh, Frühdienst" },
   spaet:  { label: "Spät",   title: "Spätdienst Sandra",  start: "12:30", end: "20:15", cls: "spaet", color: "#f18dbf", codes: "S, SD, Spät, Spätdienst" },
   nacht:  { label: "Nacht",  title: "Nachtdienst Sandra", start: "19:45", end: "06:45", cls: "nacht", color: "#00ae57", codes: "N, ND, Nacht, Nachtdienst" },
-  urlaub: { label: "Urlaub", title: "Urlaub Sandra",      allDay: true, cls: "urlaub", color: "#ffa726", codes: "U, UL, Url, Urlaub" },
+  urlaub: { label: "Urlaub", title: "Urlaub Sandra",      allDay: true, cls: "urlaub", color: "#f5c400", codes: "U, UL, Url, Urlaub" },
 };
 const SHIFTS = {};
 let PLAN_NAME = "Sandra";
