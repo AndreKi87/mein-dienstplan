@@ -16,6 +16,8 @@ Sie trägt Schichten direkt in den Google-Kalender **„Dienstplan Sandra“** e
 - **Schnell eintragen:** Unten z. B. „Früh“ antippen, dann nacheinander alle Früh-Tage antippen. „Frei“ löscht die Schicht an einem Tag. Nochmal auf den Knopf tippen beendet das.
 - Eine neue Schicht am selben Tag ersetzt die alte (z. B. Früh → Spät).
 - Auf den Monatsnamen tippen springt zurück zum heutigen Monat.
+- **📷 Foto-Import:** Monat wählen, Papier-Dienstplan fotografieren. Die Schichten werden im Handy erkannt (nichts wird hochgeladen). Danach kommt eine Liste aller Tage zum Prüfen, erst „Eintragen“ schreibt in den Kalender. Klappt am besten mit geradem, hellem Foto von nur einem Monat. Erkannt werden Listen (Datum + Kürzel) und Tabellen (Tage 1–31 oben, Kürzel darunter).
+- **⚙ Einstellungen:** Titel, Beginn und Ende jeder Schicht ändern sowie die Kürzel, die auf dem Papierplan stehen (z. B. „F, FD“). Gilt für neue Einträge und wird auf dem jeweiligen Handy gespeichert.
 
 ---
 
@@ -65,5 +67,7 @@ Google Kalender am PC → links bei „Dienstplan Sandra“ auf ⋮ → **Einste
 Solange keine Client-ID eingetragen ist (oder mit `?demo=1` hinter der Adresse), läuft die App im **Demo-Modus** und speichert nur auf dem Gerät.
 
 ## Technik (für später)
-Reine Webseite ohne Server: `index.html`, `style.css`, `app.js`, Einstellungen in `config.js`.
+Reine Webseite ohne Server: `index.html`, `style.css`, `app.js`, `import.js` (Foto-Import), Einstellungen in `config.js`.
+Texterkennung: Tesseract.js 5 (Apache-2.0), mitgeliefert in `vendor/tesseract/` mit deutschen Sprachdaten.
+Bei Änderungen die Versionsnummer `?v=` in `index.html` und `CACHE` in `sw.js` hochzählen.
 Anmeldung über Google Identity Services, Zugriff über die Google Calendar API (Berechtigung `calendar.events`).

@@ -8,13 +8,15 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <header class="topbar">
     <button class="nav" id="prev" aria-label="Vorheriger Monat">‹</button>
     <button class="month" id="monthLabel" aria-label="Zum heutigen Monat"></button>
     <button class="nav" id="next" aria-label="Nächster Monat">›</button>
+    <button class="nav gear" id="importBtn" aria-label="Dienstplan per Foto importieren">📷</button>
+    <button class="nav gear" id="settingsBtn" aria-label="Einstellungen">⚙</button>
   </header>
 
   <div class="banner" id="banner" hidden></div>
@@ -51,10 +53,47 @@
     <button class="secondary" id="sheetClose">Schließen</button>
   </section>
 
+  <section class="sheet full" id="settings" hidden aria-modal="true" role="dialog">
+    <h2>Einstellungen</h2>
+    <p class="hint">Gilt für neue Einträge. Schon eingetragene Schichten im Kalender bleiben, wie sie sind.</p>
+    <div id="settingsShifts"></div>
+    <div class="settings-actions">
+      <button class="primary" id="settingsSave">Speichern</button>
+      <button class="secondary" id="settingsClose">Abbrechen</button>
+      <button class="link" id="settingsReset">Standardzeiten wiederherstellen</button>
+    </div>
+  </section>
+
+  <section class="sheet full" id="importer" hidden aria-modal="true" role="dialog">
+    <h2>Dienstplan per Foto</h2>
+    <div id="impStart">
+      <p class="hint">Foto vom Papier-Dienstplan machen. Die Schichten werden im Handy erkannt, danach prüfst du alles, bevor etwas eingetragen wird.</p>
+      <label class="imp-month">Für welchen Monat ist der Plan?
+        <input type="month" id="impMonth">
+      </label>
+      <button class="primary wide" id="impPick">📷 Foto aufnehmen oder auswählen</button>
+      <p class="hint small">Tipp: Plan gerade und hell fotografieren, nur den einen Monat. Welche Kürzel (z. B. F, S, N) erkannt werden, lässt sich in den Einstellungen ändern.</p>
+      <button class="secondary" id="impCancel">Abbrechen</button>
+    </div>
+    <div class="imp-status" id="impStatus" hidden></div>
+    <div id="impReview" hidden>
+      <p class="imp-summary" id="impSummary"></p>
+      <img id="impPhoto" class="imp-photo" alt="Foto vom Dienstplan">
+      <div id="impList" class="imp-list"></div>
+      <details class="imp-raw"><summary>Erkannter Text</summary><pre id="impRaw"></pre></details>
+      <div class="settings-actions sticky-actions">
+        <button class="primary" id="impApply">Eintragen</button>
+        <button class="secondary" id="impCancel2">Abbrechen</button>
+      </div>
+    </div>
+  </section>
+  <input type="file" id="photoInput" accept="image/*" hidden>
+
   <div class="toast" id="toast" hidden></div>
 
-  <script src="config.js?v=3"></script>
-  <script src="app.js?v=3"></script>
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=4"></script>
+  <script src="import.js?v=4"></script>
   <script src="https://accounts.google.com/gsi/client" async defer onload="window.onGoogleLoaded && window.onGoogleLoaded()"></script>
 </body>
 </html>

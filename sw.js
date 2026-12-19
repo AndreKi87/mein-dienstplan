@@ -1,7 +1,7 @@
 // Kleiner Offline-Speicher: App-Dateien werden zwischengespeichert,
 // es wird aber immer zuerst die neueste Version aus dem Netz geholt.
-const CACHE = "dienstplan-v3";
-const FILES = ["./", "index.html", "style.css", "app.js", "config.js", "manifest.json", "icons/icon-192.png", "icons/icon-512.png"];
+const CACHE = "dienstplan-v4";
+const FILES = ["./", "index.html", "style.css", "app.js", "import.js", "config.js", "manifest.json", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));

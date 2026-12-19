@@ -7,13 +7,27 @@ const API = "https://www.googleapis.com/calendar/v3/calendars/" + encodeURICompo
 const DEMO = !CFG.clientId || new URLSearchParams(location.search).has("demo");
 const DEMO_MSG = "Demo-Modus: Schichten werden nur auf diesem Gerät gespeichert, nicht im Google Kalender.";
 
-// Die Schichten. Titel und Zeiten passen zu den bestehenden Terminen im Kalender.
-const SHIFTS = {
-  frueh:  { label: "Früh",   title: "Frühdienst Sandra",  start: "06:30", end: "14:00", nextDay: false, cls: "frueh" },
-  spaet:  { label: "Spät",   title: "Spätdienst Sandra",  start: "12:30", end: "20:15", nextDay: false, cls: "spaet" },
-  nacht:  { label: "Nacht",  title: "Nachtdienst Sandra", start: "19:45", end: "06:45", nextDay: true,  cls: "nacht" },
-  urlaub: { label: "Urlaub", title: "Urlaub Sandra",      allDay: true, cls: "urlaub" },
+// Die Schichten. Standardwerte passen zu den bestehenden Terminen im Kalender.
+// In den Einstellungen lassen sich Titel und Zeiten ändern (gespeichert auf dem Gerät).
+const DEFAULT_SHIFTS = {
+  frueh:  { label: "Früh",   title: "Frühdienst Sandra",  start: "06:30", end: "14:00", cls: "frueh", codes: "F, FD, Früh, Frühdienst" },
+  spaet:  { label: "Spät",   title: "Spätdienst Sandra",  start: "12:30", end: "20:15", cls: "spaet", codes: "S, SD, Spät, Spätdienst" },
+  nacht:  { label: "Nacht",  title: "Nachtdienst Sandra", start: "19:45", end: "06:45", cls: "nacht", codes: "N, ND, Nacht, Nachtdienst" },
+  urlaub: { label: "Urlaub", title: "Urlaub Sandra",      allDay: true, cls: "urlaub", codes: "U, UL, Url, Urlaub" },
 };
+const SHIFTS = {};
+function loadSettings() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem("dp_settings") || "{}").shifts || {}; } catch (_) {}
+  for (const [key, def] of Object.entries(DEFAULT_SHIFTS)) {
+    const s = { ...def, ...(saved[key] || {}) };
+    // Frühere Titel merken, damit alte Termine weiter erkannt werden
+    s.knownTitles = [...new Set([s.title, def.title, ...((saved[key] && saved[key].oldTitles) || [])])];
+    s.nextDay = !s.allDay && s.end <= s.start;
+    SHIFTS[key] = s;
+  }
+}
+loadSettings();
 const WORK_SHIFTS = ["frueh", "spaet", "nacht"];
 const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const WEEKDAYS_LONG = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
@@ -28,7 +42,8 @@ const prettyDate = (s) => { const d = parse(s); return `${WEEKDAYS_LONG[d.getUTC
 const shortDate = (s) => { const d = parse(s); return `${d.getUTCDate()}.${d.getUTCMonth() + 1}.`; };
 
 function shiftOf(ev) {
-  for (const [key, s] of Object.entries(SHIFTS)) if ((ev.summary || "").trim() === s.title) return key;
+  const t = (ev.summary || "").trim();
+  for (const [key, s] of Object.entries(SHIFTS)) if (s.knownTitles.includes(t)) return key;
   return null;
 }
 
@@ -357,6 +372,74 @@ function changeMonth(delta) {
   loadMonth();
 }
 
+// ---------- Einstellungen ----------
+function openSettings() {
+  const box = document.getElementById("settingsShifts");
+  box.innerHTML = "";
+  for (const [key, s] of Object.entries(SHIFTS)) {
+    const card = document.createElement("div");
+    card.className = "set-shift " + s.cls;
+    card.dataset.key = key;
+    card.innerHTML = `<h3>${s.label}</h3>
+      <label class="wide">Titel im Kalender<input type="text" data-f="title"></label>
+      <label class="wide">Kürzel auf dem Papier-Dienstplan (für Foto-Import)<input type="text" data-f="codes" placeholder="z. B. F, FD"></label>` +
+      (s.allDay ? "" : `<label>Beginn<input type="time" data-f="start"></label>
+      <label>Ende<input type="time" data-f="end"></label>
+      <span class="note"></span>`);
+    card.querySelector('[data-f="title"]').value = s.title;
+    card.querySelector('[data-f="codes"]').value = s.codes;
+    if (!s.allDay) {
+      card.querySelector('[data-f="start"]').value = s.start;
+      card.querySelector('[data-f="end"]').value = s.end;
+      const note = card.querySelector(".note");
+      const upd = () => {
+        const a = card.querySelector('[data-f="start"]').value, b = card.querySelector('[data-f="end"]').value;
+        note.textContent = a && b && b <= a ? "Endet am nächsten Tag" : "";
+      };
+      card.querySelectorAll("input[type=time]").forEach((i) => i.addEventListener("input", upd));
+      upd();
+    }
+    box.appendChild(card);
+  }
+  document.getElementById("settings").hidden = false;
+}
+
+function saveSettings() {
+  let old = {};
+  try { old = JSON.parse(localStorage.getItem("dp_settings") || "{}").shifts || {}; } catch (_) {}
+  const out = {};
+  for (const card of document.querySelectorAll("#settingsShifts .set-shift")) {
+    const key = card.dataset.key;
+    const title = card.querySelector('[data-f="title"]').value.trim() || DEFAULT_SHIFTS[key].title;
+    const codes = card.querySelector('[data-f="codes"]').value.trim() || DEFAULT_SHIFTS[key].codes;
+    const entry = { title, codes, oldTitles: [...new Set([...(SHIFTS[key].knownTitles || [])].filter((t) => t !== title))] };
+    if (!DEFAULT_SHIFTS[key].allDay) {
+      const start = card.querySelector('[data-f="start"]').value, end = card.querySelector('[data-f="end"]').value;
+      if (!start || !end || start === end) { toast(`Bitte Beginn und Ende bei ${DEFAULT_SHIFTS[key].label} prüfen`); return; }
+      entry.start = start; entry.end = end;
+    }
+    out[key] = { ...(old[key] || {}), ...entry };
+  }
+  localStorage.setItem("dp_settings", JSON.stringify({ shifts: out }));
+  loadSettings();
+  document.getElementById("settings").hidden = true;
+  indexEvents(); render();
+  toast("Einstellungen gespeichert");
+}
+
+function resetSettings() {
+  for (const card of document.querySelectorAll("#settingsShifts .set-shift")) {
+    const def = DEFAULT_SHIFTS[card.dataset.key];
+    card.querySelector('[data-f="title"]').value = def.title;
+    card.querySelector('[data-f="codes"]').value = def.codes;
+    if (!def.allDay) {
+      card.querySelector('[data-f="start"]').value = def.start;
+      card.querySelector('[data-f="end"]').value = def.end;
+      card.querySelector('[data-f="end"]').dispatchEvent(new Event("input"));
+    }
+  }
+}
+
 // ---------- Demo-Modus (ohne Google, speichert nur im Browser) ----------
 function demoApi(method, path, body) {
   const all = JSON.parse(localStorage.getItem("dp_demo") || "[]");
@@ -391,6 +474,10 @@ function init() {
     const n = todayStr(); state.year = +n.slice(0, 4); state.month = +n.slice(5, 7) - 1; render(); loadMonth();
   });
   document.getElementById("loginBtn").addEventListener("click", connect);
+  document.getElementById("settingsBtn").addEventListener("click", openSettings);
+  document.getElementById("settingsSave").addEventListener("click", saveSettings);
+  document.getElementById("settingsClose").addEventListener("click", () => (document.getElementById("settings").hidden = true));
+  document.getElementById("settingsReset").addEventListener("click", resetSettings);
   document.getElementById("sheetClose").addEventListener("click", closeSheet);
   document.getElementById("sheetBackdrop").addEventListener("click", closeSheet);
   document.getElementById("vacationSave").addEventListener("click", () => {
