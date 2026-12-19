@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
   <header class="topbar">
@@ -63,7 +63,7 @@
     <div class="settings-actions">
       <button class="primary" id="settingsSave">Speichern</button>
       <button class="secondary" id="settingsClose">Abbrechen</button>
-      <button class="link" id="settingsReset">Standardzeiten wiederherstellen</button>
+      <button class="link" id="settingsReset">Standard wiederherstellen</button>
     </div>
   </section>
 
@@ -71,9 +71,6 @@
     <h2>Dienstplan per Foto</h2>
     <div id="impStart">
       <p class="hint">Foto vom Papier-Dienstplan machen. Die Schichten werden im Handy erkannt, danach prüfst du alles, bevor etwas eingetragen wird.</p>
-      <label class="imp-month">Für welchen Monat ist der Plan?
-        <input type="month" id="impMonth">
-      </label>
       <button class="primary wide" id="impPick">📷 Foto aufnehmen oder auswählen</button>
       <p class="hint small">Tipp: Plan gerade und hell fotografieren, nur den einen Monat. Welche Kürzel (z. B. F, S, N) erkannt werden, lässt sich in den Einstellungen ändern.</p>
       <button class="secondary" id="impCancel">Abbrechen</button>
@@ -81,6 +78,9 @@
     <div class="imp-status" id="impStatus" hidden></div>
     <div id="impReview" hidden>
       <p class="imp-summary" id="impSummary"></p>
+      <label class="imp-month">Monat des Plans
+        <input type="month" id="impMonth">
+      </label>
       <img id="impPhoto" class="imp-photo" alt="Foto vom Dienstplan">
       <div class="imp-shift">
         <button class="secondary" id="impEarlier">◀ alles 1 Tag früher</button>
@@ -98,9 +98,9 @@
 
   <div class="toast" id="toast" hidden></div>
 
-  <script src="config.js?v=6"></script>
-  <script src="app.js?v=6"></script>
-  <script src="import.js?v=6"></script>
+  <script src="config.js?v=7"></script>
+  <script src="app.js?v=7"></script>
+  <script src="import.js?v=7"></script>
   <script src="https://accounts.google.com/gsi/client" async defer onload="window.onGoogleLoaded && window.onGoogleLoaded()"></script>
 </body>
 </html>

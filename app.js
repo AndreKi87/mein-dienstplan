@@ -10,10 +10,10 @@ const DEMO_MSG = "Demo-Modus: Schichten werden nur auf diesem Gerät gespeichert
 // Die Schichten. Standardwerte passen zu den bestehenden Terminen im Kalender.
 // In den Einstellungen lassen sich Titel und Zeiten ändern (gespeichert auf dem Gerät).
 const DEFAULT_SHIFTS = {
-  frueh:  { label: "Früh",   title: "Frühdienst Sandra",  start: "06:30", end: "14:00", cls: "frueh", codes: "F, FD, Früh, Frühdienst" },
-  spaet:  { label: "Spät",   title: "Spätdienst Sandra",  start: "12:30", end: "20:15", cls: "spaet", codes: "S, SD, Spät, Spätdienst" },
-  nacht:  { label: "Nacht",  title: "Nachtdienst Sandra", start: "19:45", end: "06:45", cls: "nacht", codes: "N, ND, Nacht, Nachtdienst" },
-  urlaub: { label: "Urlaub", title: "Urlaub Sandra",      allDay: true, cls: "urlaub", codes: "U, UL, Url, Urlaub" },
+  frueh:  { label: "Früh",   title: "Frühdienst Sandra",  start: "06:30", end: "14:00", cls: "frueh", color: "#4ad3db", codes: "F, FD, Früh, Frühdienst" },
+  spaet:  { label: "Spät",   title: "Spätdienst Sandra",  start: "12:30", end: "20:15", cls: "spaet", color: "#f18dbf", codes: "S, SD, Spät, Spätdienst" },
+  nacht:  { label: "Nacht",  title: "Nachtdienst Sandra", start: "19:45", end: "06:45", cls: "nacht", color: "#00ae57", codes: "N, ND, Nacht, Nachtdienst" },
+  urlaub: { label: "Urlaub", title: "Urlaub Sandra",      allDay: true, cls: "urlaub", color: "#ffa726", codes: "U, UL, Url, Urlaub" },
 };
 const SHIFTS = {};
 let PLAN_NAME = "Sandra";
@@ -31,6 +31,21 @@ function loadSettings() {
     s.knownTitles = [...new Set([s.title, def.title, ...((saved[key] && saved[key].oldTitles) || [])])];
     s.nextDay = !s.allDay && s.end <= s.start;
     SHIFTS[key] = s;
+  }
+  applyColors();
+}
+
+// Farbe → CSS-Variablen: kräftig (Knöpfe), hell (Hintergrund), dunkel (Schrift auf hell)
+function applyColors() {
+  const mix = (hex, other, t) => {
+    const a = hex.match(/[0-9a-f]{2}/gi).map((x) => parseInt(x, 16));
+    return "#" + a.map((v) => Math.round(v * (1 - t) + other * t).toString(16).padStart(2, "0")).join("");
+  };
+  const root = document.documentElement.style;
+  for (const s of Object.values(SHIFTS)) {
+    root.setProperty(`--${s.cls}`, s.color);
+    root.setProperty(`--${s.cls}-bg`, mix(s.color, 255, 0.75));
+    root.setProperty(`--${s.cls}-ink`, mix(s.color, 0, 0.55));
   }
 }
 loadSettings();
@@ -390,11 +405,13 @@ function openSettings() {
     card.innerHTML = `<h3>${s.label}</h3>
       <label class="wide">Titel im Kalender<input type="text" data-f="title"></label>
       <label class="wide">Kürzel auf dem Papier-Dienstplan (für Foto-Import)<input type="text" data-f="codes" placeholder="z. B. F, FD"></label>` +
+      `<label class="set-color wide">Farbe <input type="color" data-f="color"></label>` +
       (s.allDay ? "" : `<label>Beginn<input type="time" data-f="start"></label>
       <label>Ende<input type="time" data-f="end"></label>
       <span class="note"></span>`);
     card.querySelector('[data-f="title"]').value = s.title;
     card.querySelector('[data-f="codes"]').value = s.codes;
+    card.querySelector('[data-f="color"]').value = s.color;
     if (!s.allDay) {
       card.querySelector('[data-f="start"]').value = s.start;
       card.querySelector('[data-f="end"]').value = s.end;
@@ -419,7 +436,8 @@ function saveSettings() {
     const key = card.dataset.key;
     const title = card.querySelector('[data-f="title"]').value.trim() || DEFAULT_SHIFTS[key].title;
     const codes = card.querySelector('[data-f="codes"]').value.trim() || DEFAULT_SHIFTS[key].codes;
-    const entry = { title, codes, oldTitles: [...new Set([...(SHIFTS[key].knownTitles || [])].filter((t) => t !== title))] };
+    const color = card.querySelector('[data-f="color"]').value || DEFAULT_SHIFTS[key].color;
+    const entry = { title, codes, color, oldTitles: [...new Set([...(SHIFTS[key].knownTitles || [])].filter((t) => t !== title))] };
     if (!DEFAULT_SHIFTS[key].allDay) {
       const start = card.querySelector('[data-f="start"]').value, end = card.querySelector('[data-f="end"]').value;
       if (!start || !end || start === end) { toast(`Bitte Beginn und Ende bei ${DEFAULT_SHIFTS[key].label} prüfen`); return; }
@@ -441,6 +459,7 @@ function resetSettings() {
     const def = DEFAULT_SHIFTS[card.dataset.key];
     card.querySelector('[data-f="title"]').value = def.title;
     card.querySelector('[data-f="codes"]').value = def.codes;
+    card.querySelector('[data-f="color"]').value = def.color;
     if (!def.allDay) {
       card.querySelector('[data-f="start"]').value = def.start;
       card.querySelector('[data-f="end"]').value = def.end;

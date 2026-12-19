@@ -4,16 +4,12 @@
   --ink: #1d2430;
   --muted: #6b7380;
   --brand: #1f3a5f;
-  --frueh: #f2a516;
-  --frueh-bg: #fff3d6;
-  --spaet: #2f7de1;
-  --spaet-bg: #dde9fb;
-  --nacht: #4b3f8f;
-  --nacht-bg: #e3dff5;
-  --urlaub: #2e9e5b;
-  --urlaub-bg: #dcf2e4;
-  --frei: #8a919c;
-  --frei-bg: #eceef1;
+  /* Schichtfarben: werden beim Start aus den Einstellungen gesetzt (app.js, applyColors) */
+  --frueh: #4ad3db; --frueh-bg: #d2f4f6; --frueh-ink: #1e6c70;
+  --spaet: #f18dbf; --spaet-bg: #fce2ef; --spaet-ink: #8a2f5c;
+  --nacht: #00ae57; --nacht-bg: #bfeBd5; --nacht-ink: #005a2d;
+  --urlaub: #ffa726; --urlaub-bg: #ffe9c9; --urlaub-ink: #8a5300;
+  --frei: #bbbbbb; --frei-bg: #eeeeee; --frei-ink: #555555;
   --danger: #c63b3b;
 }
 
@@ -76,10 +72,10 @@ main { flex: 1; padding: 8px 6px 0; }
 .stamp-hint { text-align: center; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
 .stamps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .stamp { padding: 12px 0; border-radius: 12px; font-weight: 700; border: 2px solid transparent; }
-.stamp.frueh { background: var(--frueh-bg); color: #8a5a00; }
-.stamp.spaet { background: var(--spaet-bg); color: #164f99; }
-.stamp.nacht { background: var(--nacht-bg); color: var(--nacht); }
-.stamp.frei { background: var(--frei-bg); color: #4a505a; }
+.stamp.frueh { background: var(--frueh-bg); color: var(--frueh-ink); }
+.stamp.spaet { background: var(--spaet-bg); color: var(--spaet-ink); }
+.stamp.nacht { background: var(--nacht-bg); color: var(--nacht-ink); }
+.stamp.frei { background: var(--frei-bg); color: var(--frei-ink); }
 .stamp.active { border-color: currentColor; box-shadow: 0 0 0 2px #fff inset; transform: translateY(-2px); }
 
 .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 10; }
@@ -161,3 +157,7 @@ button:disabled { opacity: .5; }
 .set-shift.frei { background: var(--frei-bg); }
 .imp-shift { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .imp-shift .secondary { font-size: 14px; padding: 10px 4px; }
+.set-color { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #444; }
+.set-color input[type=color] { width: 48px; height: 36px; padding: 2px; border-radius: 8px; border: 1px solid #ccd; background: #fff; }
+.choice, .tag { text-shadow: 0 1px 1px rgba(0,0,0,.25); }
+.set-shift label.set-color { flex-direction: row; align-items: center; justify-content: flex-start; }

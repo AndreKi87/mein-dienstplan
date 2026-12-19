@@ -396,7 +396,6 @@ const $ = (id) => document.getElementById(id);
 function impStatus(msg) { const el = $("impStatus"); el.hidden = !msg; el.textContent = msg || ""; }
 
 function openImport() {
-  $("impMonth").value = `${state.year}-${pad(state.month + 1)}`;
   $("impStart").hidden = false;
   $("impReview").hidden = true;
   impStatus(null);
@@ -404,17 +403,47 @@ function openImport() {
 }
 function closeImport() { $("importer").hidden = true; }
 
+// Monat aus dem Text erkennen: Monatsname (z. B. "Monat: JANUAR", "März 2027") oder Datumsangaben 01.03.
+const MONTH_WORDS = ["januar", "februar", "marz|maerz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"];
+function detectMonth(text) {
+  const t = (text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  let month = -1;
+  let best = Infinity;
+  MONTH_WORDS.forEach((w, i) => {
+    const m = new RegExp(`\\b(${w})\\b`).exec(t);
+    if (m && m.index < best) { best = m.index; month = i; }
+  });
+  if (month < 0) {
+    // häufigster Monat in Datumsangaben wie 14.03. oder 14.03.2027
+    const count = {};
+    for (const m of t.matchAll(/\b(\d{1,2})\.(\d{1,2})\.(\d{2,4})?/g)) {
+      const mo = +m[2] - 1;
+      if (+m[1] >= 1 && +m[1] <= 31 && mo >= 0 && mo < 12) count[mo] = (count[mo] || 0) + 1;
+    }
+    const top = Object.entries(count).sort((p, q) => q[1] - p[1])[0];
+    if (top && top[1] >= 3) month = +top[0];
+  }
+  if (month < 0) return null;
+  const ym = /\b(20\d\d)\b/.exec(t);
+  let year;
+  if (ym) year = +ym[1];
+  else {
+    // ohne Jahr: der nächstgelegene passende Monat (Pläne sind meist für bald)
+    const now = todayStr(), cy = +now.slice(0, 4), cm = +now.slice(5, 7) - 1;
+    year = month < cm - 2 ? cy + 1 : cy;
+  }
+  return { year, month };
+}
+
 async function onPhoto(file) {
   if (!file) return;
-  const [y, m] = ($("impMonth").value || `${state.year}-${pad(state.month + 1)}`).split("-").map(Number);
-  IMP.year = y; IMP.month = m - 1;
   $("impStart").hidden = true;
   try {
     impStatus("Bild wird vorbereitet …");
     const canvas = await prepareImage(file);
     impStatus("Texterkennung wird geladen (beim ersten Mal etwas länger) …");
     const worker = await getWorker();
-    // 1. Namen suchen (linker Bildteil, verstreuter Text) → Zeile dieser Person lesen
+    // 1. Namen und Monat suchen (linker Bildteil, verstreuter Text)
     impStatus(`Suche „${SETTINGS_NAME()}“ …`);
     const left = document.createElement("canvas");
     left.width = Math.round(canvas.width * 0.45); left.height = canvas.height;
@@ -422,23 +451,31 @@ async function onPhoto(file) {
     await worker.setParameters({ tessedit_pageseg_mode: "11" });
     const { data: names } = await worker.recognize(left);
     await worker.setParameters({ tessedit_pageseg_mode: "6" });
-    IMP.result = await readNameRow(canvas, names, worker, IMP.year, IMP.month);
     IMP.text = names.text || "";
-    // 2. sonst: ganzer Text (Liste mit Datum oder Tabelle für eine Person)
+    let full = null;
+    let ym = detectMonth(IMP.text);
+    if (!ym) {
+      impStatus("Text wird erkannt …");
+      full = (await worker.recognize(canvas)).data;
+      ym = detectMonth(full.text);
+    }
+    IMP.detected = !!ym;
+    if (!ym) ym = { year: state.year, month: state.month };
+    IMP.year = ym.year; IMP.month = ym.month;
+    // 2. Zeile mit dem Namen lesen; sonst ganzer Text (Liste mit Datum oder Tabelle für eine Person)
+    IMP.result = await readNameRow(canvas, names, worker, IMP.year, IMP.month);
     if (!IMP.result) {
       impStatus("Text wird erkannt …");
-      const { data } = await worker.recognize(canvas);
-      IMP.text = data.text || "";
-      IMP.result = parseRoster(data, IMP.year, IMP.month);
+      if (!full) full = (await worker.recognize(canvas)).data;
+      IMP.text = full.text || "";
+      IMP.result = parseRoster(full, IMP.year, IMP.month);
     }
-    // Kalender für den Monat laden, damit vorhandene Schichten angezeigt werden
-    state.year = IMP.year; state.month = IMP.month;
-    impStatus("Kalender wird geladen …");
-    await loadMonth();
+    // Ergebnis nach Tag im Monat merken, damit sich der Monat in der Prüfliste noch ändern lässt
+    IMP.byDayNum = {}; IMP.byDayNumEdited = false;
+    for (const [day, key] of Object.entries(IMP.result.found)) IMP.byDayNum[+day.slice(8, 10)] = key;
     if (IMP.imgUrl) URL.revokeObjectURL(IMP.imgUrl);
     IMP.imgUrl = URL.createObjectURL(file);
-    impStatus(null);
-    buildReview();
+    await showReviewMonth();
   } catch (e) {
     console.error(e);
     impStatus("Das hat nicht geklappt. Bitte nochmal versuchen, am besten mit einem geraden, hellen Foto.");
@@ -446,18 +483,31 @@ async function onPhoto(file) {
   }
 }
 
+// Kalender für den Monat laden (vorhandene Schichten anzeigen), dann Prüfliste aufbauen
+async function showReviewMonth() {
+  state.year = IMP.year; state.month = IMP.month;
+  impStatus("Kalender wird geladen …");
+  await loadMonth();
+  impStatus(null);
+  $("impMonth").value = `${IMP.year}-${pad(IMP.month + 1)}`;
+  buildReview();
+}
+
 const OPTIONS = [["", "– nicht ändern –"], ["frueh", "Früh"], ["spaet", "Spät"], ["nacht", "Nacht"], ["urlaub", "Urlaub"], ["frei", "Frei (Schicht löschen)"]];
 
 function buildReview() {
-  const { found, mode } = IMP.result;
+  const { mode } = IMP.result;
+  const found = {};
+  for (const [d, key] of Object.entries(IMP.byDayNum)) found[`${IMP.year}-${pad(IMP.month + 1)}-${pad(+d)}`] = key;
   const daysInMonth = new Date(Date.UTC(IMP.year, IMP.month + 1, 0)).getUTCDate();
   const recognized = Object.values(found).filter((k) => k !== "frei").length;
   $("impPhoto").src = IMP.imgUrl;
   $("impSummary").textContent =
-    mode === "nichts" ? `Auf dem Foto wurden keine Schichten erkannt. Bei einer Tabelle mit allen Kolleginnen muss der Name „${SETTINGS_NAME()}“ (Einstellungen) lesbar sein. Du kannst die Schichten unten auch von Hand auswählen.`
+    (IMP.detected ? `Plan für ${MONTHS[IMP.month]} ${IMP.year}. ` : "Monat nicht erkannt, bitte unten prüfen. ") +
+    (mode === "nichts" ? `Auf dem Foto wurden keine Schichten erkannt. Bei einer Tabelle mit allen Kolleginnen muss der Name „${SETTINGS_NAME()}“ (Einstellungen) lesbar sein. Du kannst die Schichten unten auch von Hand auswählen.`
     : mode === "zeile" ? `${recognized} Schichten in der Zeile „${SETTINGS_NAME()}“ erkannt. Bitte mit dem Foto vergleichen und falls nötig ändern.`
     : mode === "reihenfolge" ? `${recognized} Schichten erkannt, aber ohne Datum. Sie sind der Reihe nach ab dem 1. ${MONTHS[IMP.month]} eingetragen. Bitte besonders genau prüfen.`
-    : `${recognized} Schichten erkannt. Bitte mit dem Foto vergleichen und falls nötig ändern.`;
+    : `${recognized} Schichten erkannt. Bitte mit dem Foto vergleichen und falls nötig ändern.`);
   $("impRaw").textContent = IMP.text || "(kein Text)";
   const list = $("impList");
   list.innerHTML = "";
@@ -472,7 +522,7 @@ function buildReview() {
     sel.dataset.day = day;
     for (const [v, t] of OPTIONS) sel.add(new Option(t, v));
     const pre = found[day];
-    sel.value = pre && pre !== "frei" ? pre : "";
+    sel.value = pre && (pre !== "frei" || IMP.byDayNumEdited) ? pre : "";
     const mark = () => { row.className = "imp-row" + (sel.value ? " set " + (SHIFTS[sel.value]?.cls || "frei") : ""); updateApplyCount(); };
     sel.addEventListener("change", mark);
     row.appendChild(sel);
@@ -547,6 +597,15 @@ function initImport() {
   $("impCancel").addEventListener("click", closeImport);
   $("impCancel2").addEventListener("click", closeImport);
   $("impApply").addEventListener("click", applyImport);
+  $("impMonth").addEventListener("change", () => {
+    const [y, m] = ($("impMonth").value || "").split("-").map(Number);
+    if (!y || !m) return;
+    // aktuelle Auswahl (inkl. Änderungen) behalten
+    IMP.byDayNum = {};
+    for (const c of document.querySelectorAll("#impList select")) if (c.value) IMP.byDayNum[+c.dataset.day.slice(8, 10)] = c.value;
+    IMP.year = y; IMP.month = m - 1; IMP.detected = true; IMP.byDayNumEdited = true;
+    showReviewMonth();
+  });
   $("impEarlier").addEventListener("click", () => shiftReview(-1));
   $("impLater").addEventListener("click", () => shiftReview(1));
 }
