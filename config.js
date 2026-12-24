@@ -7,5 +7,5 @@ window.DIENSTPLAN_CONFIG = {
   timeZone: "Europe/Berlin",
   // true erst, wenn https://andreki87.github.io/mein-dienstplan/ in der Google Cloud Console
   // beim OAuth-Client unter "Autorisierte Weiterleitungs-URIs" eingetragen ist (stille Anmeldung).
-  silentRedirect: false,
+  silentRedirect: true,
 };
