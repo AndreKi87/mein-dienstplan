@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f3a5f">
+  <title>Mein Dienstplan</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <button class="nav" id="prev" aria-label="Vorheriger Monat">‹</button>
+    <button class="month" id="monthLabel" title="Zum heutigen Monat"></button>
+    <button class="nav" id="next" aria-label="Nächster Monat">›</button>
+    <button class="nav gear" id="importBtn" aria-label="Dienstplan per Foto importieren">📷</button>
+    <button class="nav gear" id="settingsBtn" aria-label="Einstellungen">⚙</button>
+  </header>
+
+  <main>
+    <div class="weekdays">
+      <span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span>
+    </div>
+    <div class="grid" id="grid"></div>
+    <div class="summary" id="summary"></div>
+  </main>
+
+  <footer class="stampbar">
+    <div class="stamp-hint" id="stampHint"></div>
+    <div class="stamps" id="stamps"></div>
+  </footer>
+
+  <!-- Erster Start -->
+  <section class="sheet full" id="welcome" hidden aria-modal="true" role="dialog">
+    <h2>Willkommen</h2>
+    <p>Womit möchtest du anfangen? Namen, Zeiten und Farben kannst du danach anpassen.</p>
+    <div class="welcome-choices" id="welcomeChoices"></div>
+    <p class="hint">Dein Dienstplan wird nur auf diesem Gerät gespeichert. Eine Anmeldung ist nicht nötig.</p>
+    <button class="link" id="welcomeRestore">Sicherungsdatei von einem anderen Handy laden</button>
+  </section>
+
+  <!-- Ein Tag -->
+  <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+  <section class="sheet" id="sheet" hidden aria-modal="true" role="dialog">
+    <h2 id="sheetTitle"></h2>
+    <div id="sheetExisting"></div>
+    <div class="sheet-buttons" id="sheetButtons"></div>
+    <div class="range" id="rangeBox" hidden>
+      <label><span id="rangeLabel"></span><input type="date" id="rangeEnd"></label>
+      <button class="primary" id="rangeSave">Eintragen</button>
+    </div>
+    <button class="secondary" id="sheetClose">Schließen</button>
+  </section>
+
+  <!-- Einstellungen -->
+  <section class="sheet full" id="settings" hidden aria-modal="true" role="dialog">
+    <h2>Einstellungen</h2>
+    <h3>Meine Schichten</h3>
+    <p class="hint">Zum Ändern antippen.</p>
+    <div class="shift-list" id="shiftList"></div>
+    <button class="secondary" id="shiftAdd">+ Schicht hinzufügen</button>
+
+    <h3>Dienstwochenenden</h3>
+    <div class="box">
+      <label class="check"><input type="checkbox" id="setWeekendOn"> Jedes zweite Wochenende als „Dienst“ markieren, solange dort noch keine Schicht steht</label>
+      <label id="weekendAnchorRow">Ein Samstag mit Dienst<input type="date" id="setWeekendAnchor"></label>
+    </div>
+
+    <h3>Foto-Import</h3>
+    <div class="box">
+      <label>Dein Name, so wie er auf dem Dienstplan steht<input type="text" id="setName" placeholder="z. B. Muster" autocomplete="off"></label>
+      <p class="hint">Nur nötig, wenn auf dem Plan mehrere Personen stehen.</p>
+    </div>
+
+    <h3>Sicherung</h3>
+    <div class="box">
+      <p class="hint">Der Dienstplan liegt nur auf diesem Gerät. Speichere ab und zu eine Sicherungsdatei, damit bei einem Handywechsel nichts verloren geht.</p>
+      <button class="secondary" id="backupSave">Sicherungsdatei speichern</button>
+      <button class="secondary" id="backupLoad">Sicherungsdatei laden</button>
+    </div>
+    <div class="sticky-actions"><button class="primary wide" id="settingsClose">Fertig</button></div>
+  </section>
+
+  <!-- Eine Schicht bearbeiten -->
+  <section class="sheet full" id="editor" hidden aria-modal="true" role="dialog">
+    <h2 id="editorTitle"></h2>
+    <div class="box">
+      <label>Name<input type="text" id="edName" maxlength="40" placeholder="z. B. Frühdienst" autocomplete="off"></label>
+      <label>Kurzname im Kalender<input type="text" id="edLabel" maxlength="7" placeholder="z. B. Früh" autocomplete="off"></label>
+      <label class="check"><input type="checkbox" id="edAllDay"> Ganztägig (z. B. Urlaub)</label>
+      <div class="times" id="edTimes">
+        <label>Beginn<input type="time" id="edStart"></label>
+        <label>Ende<input type="time" id="edEnd"></label>
+        <span class="note" id="edNote"></span>
+      </div>
+      <label class="color">Farbe<input type="color" id="edColor"></label>
+      <label>Kürzel auf dem Papier-Dienstplan (für den Foto-Import)<input type="text" id="edCodes" maxlength="80" placeholder="z. B. F, FD" autocomplete="off"></label>
+    </div>
+    <div class="actions">
+      <button class="primary" id="edSave">Speichern</button>
+      <button class="secondary" id="edCancel">Abbrechen</button>
+      <div class="move" id="edMove">
+        <button class="secondary" id="edUp">▲ Nach oben</button>
+        <button class="secondary" id="edDown">▼ Nach unten</button>
+      </div>
+      <button class="link red" id="edDelete">Schicht löschen</button>
+    </div>
+  </section>
+
+  <!-- Foto-Import -->
+  <section class="sheet full" id="importer" hidden aria-modal="true" role="dialog">
+    <h2>Dienstplan per Foto</h2>
+    <div id="impStart">
+      <p class="hint">Fotografiere deinen Dienstplan. Die Schichten werden direkt auf dem Handy erkannt, das Foto wird nicht hochgeladen. Danach prüfst du alles, bevor etwas eingetragen wird.</p>
+      <button class="primary wide" id="impPick">📷 Foto aufnehmen oder auswählen</button>
+      <p class="hint small">Tipp: Plan gerade und hell fotografieren, nur einen Monat. Stehen mehrere Personen darauf, trage vorher in den Einstellungen deinen Namen ein. Dort legst du bei jeder Schicht auch die Kürzel fest.</p>
+      <button class="secondary" id="impCancel">Abbrechen</button>
+    </div>
+    <div class="imp-status" id="impStatus" hidden></div>
+    <div id="impReview" hidden>
+      <p class="imp-summary" id="impSummary"></p>
+      <label class="imp-month">Monat des Plans<input type="month" id="impMonth"></label>
+      <img id="impPhoto" class="imp-photo" alt="Foto vom Dienstplan">
+      <div class="imp-shift">
+        <button class="secondary" id="impEarlier">◀ alles 1 Tag früher</button>
+        <button class="secondary" id="impLater">alles 1 Tag später ▶</button>
+      </div>
+      <div id="impList" class="imp-list"></div>
+      <details class="imp-raw"><summary>Erkannter Text</summary><pre id="impRaw"></pre></details>
+      <div class="actions sticky-actions">
+        <button class="primary" id="impApply">Eintragen</button>
+        <button class="secondary" id="impCancel2">Abbrechen</button>
+      </div>
+    </div>
+  </section>
+  <input type="file" id="photoInput" accept="image/*" hidden>
+  <input type="file" id="backupInput" accept=".json,application/json" hidden>
+
+  <!-- Rückfrage -->
+  <div class="ask" id="ask" hidden role="alertdialog" aria-modal="true">
+    <div class="ask-card">
+      <p id="askText"></p>
+      <button class="danger" id="askYes"></button>
+      <button class="secondary" id="askNo">Abbrechen</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden role="status"><span id="toastText"></span><button id="toastUndo" hidden>Rückgängig</button></div>
+
+  <script src="app.js"></script>
+  <script src="import.js"></script>
+</body>
+</html>
