@@ -493,7 +493,7 @@ async function showReviewMonth() {
   buildReview();
 }
 
-const OPTIONS = [["", "– nicht ändern –"], ["frueh", "Früh"], ["spaet", "Spät"], ["nacht", "Nacht"], ["urlaub", "Urlaub"], ["frei", "Frei (Schicht löschen)"]];
+const OPTIONS = [["", "– nicht ändern –"], ["frueh", "Früh"], ["spaet", "Spät"], ["nacht", "Nacht"], ["urlaub", "Urlaub"], ["fb", "Fortbildung (FB)"], ["frei", "Frei (Schicht löschen)"]];
 
 function buildReview() {
   const { mode } = IMP.result;
@@ -567,7 +567,8 @@ async function applyImport() {
       step();
       try {
         if (c.key === "urlaub") { done++; continue; }
-        const existing = (state.byDay[c.day] || []).filter((x) => WORK_SHIFTS.includes(x.key));
+        if (c.key === "fb" && (state.byDay[c.day] || []).some((x) => x.key === "fb")) { done++; continue; }
+        const existing = replaceable(c.day);
         if (c.key !== "frei" && existing.length === 1 && existing[0].key === c.key) { done++; continue; }
         for (const x of existing) await api("DELETE", "/events/" + encodeURIComponent(x.ev.id));
         if (c.key !== "frei") await api("POST", "/events", eventBody(c.key, c.day));

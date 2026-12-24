@@ -9,6 +9,7 @@
   --spaet: #f18dbf; --spaet-bg: #fce2ef; --spaet-ink: #8a2f5c;
   --nacht: #00ae57; --nacht-bg: #bfeBd5; --nacht-ink: #005a2d;
   --urlaub: #f5c400; --urlaub-bg: #fdf0bf; --urlaub-ink: #6e5800;
+  --fb: #0e8f99; --fb-bg: #c3e3e5; --fb-ink: #064046;
   --frei: #bbbbbb; --frei-bg: #eeeeee; --frei-ink: #555555;
   --danger: #c63b3b;
 }
@@ -70,7 +71,7 @@ main { flex: 1; padding: 8px 6px 0; }
   box-shadow: 0 -2px 8px rgba(0,0,0,.08);
 }
 .stamp-hint { text-align: center; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
-.stamps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.stamps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .stamp { padding: 12px 0; border-radius: 12px; font-weight: 700; border: 2px solid transparent; }
 .stamp.frueh { background: var(--frueh-bg); color: var(--frueh-ink); }
 .stamp.spaet { background: var(--spaet-bg); color: var(--spaet-ink); }
@@ -161,3 +162,10 @@ button:disabled { opacity: .5; }
 .set-color input[type=color] { width: 48px; height: 36px; padding: 2px; border-radius: 8px; border: 1px solid #ccd; background: #fff; }
 .choice, .tag { text-shadow: 0 1px 1px rgba(0,0,0,.25); }
 .set-shift label.set-color { flex-direction: row; align-items: center; justify-content: flex-start; }
+.tag.fb, .choice.fb { background: var(--fb); }
+.day.has-fb, .existing.fb, .set-shift.fb, .imp-row.set.fb { background: var(--fb-bg); }
+.stamp.fb { background: var(--fb-bg); color: var(--fb-ink); }
+.tag.wedienst { background: transparent; color: #5a6475; border: 1.5px dashed #8a93a3; text-shadow: none; padding: 1px 4px; }
+.day.has-wedienst { background: #f1f3f7; }
+.set-shift label.check { flex-direction: row; align-items: flex-start; gap: 8px; font-size: 14px; }
+.set-shift label.check input { width: auto; margin-top: 3px; }

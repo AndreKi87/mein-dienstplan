@@ -9,12 +9,14 @@ Sie trägt Schichten direkt in den Google-Kalender **„Dienstplan Sandra“** e
 | Spät | Spätdienst Sandra | 12:30 – 20:15 |
 | Nacht | Nachtdienst Sandra | 19:45 – 06:45 (nächster Tag) |
 | Urlaub | Urlaub Sandra | ganztägig, auch mehrere Tage |
+| FB | Fortbildung Sandra (FB) | ganztägig, auch mehrere Tage |
 
 ## So wird sie bedient
 
 - **Tag antippen:** Früh, Spät, Nacht oder Urlaub wählen. Vorhandene Einträge stehen oben und lassen sich löschen.
 - **Schnell eintragen:** Unten z. B. „Früh“ antippen, dann nacheinander alle Früh-Tage antippen. „Frei“ löscht die Schicht an einem Tag. Nochmal auf den Knopf tippen beendet das.
 - Eine neue Schicht am selben Tag ersetzt die alte (z. B. Früh → Spät).
+- **Dienstwochenenden:** Jedes zweite Wochenende zeigt die App gestrichelt „Dienst“, solange dort noch keine Schicht steht (nur in der App, nicht im Google-Kalender). Rhythmus in den Einstellungen änderbar.
 - Auf den Monatsnamen tippen springt zurück zum heutigen Monat.
 - **📷 Foto-Import:** Monat wählen, Papier-Dienstplan fotografieren. Die Schichten werden im Handy erkannt (nichts wird hochgeladen). Danach kommt eine Liste aller Tage zum Prüfen, erst „Eintragen“ schreibt in den Kalender. Klappt am besten mit geradem, hellem Foto von nur einem Monat. Erkannt werden:
   - **Dienstplan-Programm mit allen Kolleginnen** (wie auf der Station): Die App sucht den Namen aus den Einstellungen (Standard „Sandra“) und liest nur diese Zeile. Am zuverlässigsten, wenn Sandras Zeile im Programm angeklickt (blau markiert) ist und der ganze Monat aufs Foto passt.
@@ -62,7 +64,13 @@ Google Kalender am PC → links bei „Dienstplan Sandra“ auf ⋮ → **Einste
    Es erscheint „Google hat diese App nicht überprüft“. Das ist normal, weil die App nur für euch ist: **Weiter** → Zugriff auf den Kalender erlauben.
 3. Chrome-Menü ⋮ → **Zum Startbildschirm hinzufügen** / **App installieren**.
 
-**Gut zu wissen:** Google gibt der App aus Sicherheitsgründen nur für etwa eine Stunde Zugriff. Danach erscheint wieder „Mit Google verbinden“; ein Tipp genügt, ein Passwort ist normalerweise nicht nötig.
+**Gut zu wissen:** Google gibt der App aus Sicherheitsgründen nur für etwa eine Stunde Zugriff. Danach zeigt die App den zuletzt geladenen Stand; beim nächsten Speichern meldet sie sich kurz selbst neu an.
+
+### Schritt 6 (empfohlen): Stille Anmeldung
+Damit die App sich beim Öffnen ohne Tippen neu anmeldet:
+Google Cloud Console → **Google Auth Platform** → **Clients** → Client „Dienstplan“ öffnen →
+unter **Autorisierte Weiterleitungs-URIs** → URI hinzufügen: `https://andreki87.github.io/mein-dienstplan/` → **Speichern**.
+Danach in `config.js` `silentRedirect: true` setzen (macht Claude).
 
 ---
 

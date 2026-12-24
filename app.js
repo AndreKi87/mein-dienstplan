@@ -2,7 +2,8 @@
 
 const CFG = window.DIENSTPLAN_CONFIG;
 const TZ = CFG.timeZone;
-const SCOPE = "https://www.googleapis.com/auth/calendar.events";
+// "email" nur, damit Google das richtige Konto ohne Nachfrage wählen kann (login_hint)
+const SCOPE = "https://www.googleapis.com/auth/calendar.events email";
 const API = "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(CFG.calendarId);
 const DEMO = !CFG.clientId || new URLSearchParams(location.search).has("demo");
 const DEMO_MSG = "Demo-Modus: Schichten werden nur auf diesem Gerät gespeichert, nicht im Google Kalender.";
@@ -14,7 +15,11 @@ const DEFAULT_SHIFTS = {
   spaet:  { label: "Spät",   title: "Spätdienst Sandra",  start: "12:30", end: "20:15", cls: "spaet", color: "#f18dbf", codes: "S, SD, Spät, Spätdienst" },
   nacht:  { label: "Nacht",  title: "Nachtdienst Sandra", start: "19:45", end: "06:45", cls: "nacht", color: "#00ae57", codes: "N, ND, Nacht, Nachtdienst" },
   urlaub: { label: "Urlaub", title: "Urlaub Sandra",      allDay: true, cls: "urlaub", color: "#f5c400", codes: "U, UL, Url, Urlaub" },
+  fb:     { label: "FB",     title: "Fortbildung Sandra (FB)", allDay: true, cls: "fb", color: "#0e8f99", codes: "FB, Fortbildung" },
 };
+// Dienstwochenenden: jedes zweite Wochenende, gerechnet ab diesem Samstag (aus dem Kalender: 21./22.11.2026)
+const DEFAULT_WEEKEND = { on: true, anchor: "2026-11-21" };
+let WEEKEND = { ...DEFAULT_WEEKEND };
 const SHIFTS = {};
 let PLAN_NAME = "Sandra";
 const SETTINGS_NAME = () => PLAN_NAME;
@@ -24,6 +29,7 @@ function loadSettings() {
     const all = JSON.parse(localStorage.getItem("dp_settings") || "{}");
     saved = all.shifts || {};
     PLAN_NAME = all.name || "Sandra";
+    WEEKEND = { ...DEFAULT_WEEKEND, ...(all.weekend || {}) };
   } catch (_) {}
   for (const [key, def] of Object.entries(DEFAULT_SHIFTS)) {
     const s = { ...def, ...(saved[key] || {}) };
@@ -90,6 +96,45 @@ function savedToken() {
   return null;
 }
 
+function storeToken(access_token, expiresIn) {
+  localStorage.setItem("dp_token", JSON.stringify({ access_token, expires: Date.now() + expiresIn * 1000 }));
+  localStorage.setItem("dp_connected", "1");
+  sessionStorage.removeItem("dp_silent_tried");
+  if (!localStorage.getItem("dp_hint")) {
+    // E-Mail merken, damit Google künftig ohne Kontoauswahl anmeldet
+    fetch("https://www.googleapis.com/oauth2/v3/userinfo", { headers: { Authorization: "Bearer " + access_token } })
+      .then((r) => (r.ok ? r.json() : null)).then((u) => u && u.email && localStorage.setItem("dp_hint", u.email)).catch(() => {});
+  }
+}
+
+// Rückkehr von der stillen Anmeldung (Weiterleitung): Token steht in der Adresse hinter #
+function readRedirectToken() {
+  if (!location.hash.includes("state=dp_silent")) return;
+  const h = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, "", location.pathname + location.search);
+  if (h.get("access_token")) storeToken(h.get("access_token"), +h.get("expires_in") || 3600);
+}
+
+// Stille Anmeldung per Weiterleitung: kein Fenster, kein Tippen, wenn Sandra bei Google angemeldet ist.
+// Nur aktiv, wenn die Adresse der App bei Google als Weiterleitungs-URI eingetragen ist (config.js: silentRedirect).
+function trySilentLogin() {
+  if (DEMO || !CFG.silentRedirect || !localStorage.getItem("dp_connected") || sessionStorage.getItem("dp_silent_tried")) return false;
+  sessionStorage.setItem("dp_silent_tried", "1");
+  const q = new URLSearchParams({
+    client_id: CFG.clientId,
+    redirect_uri: location.origin + location.pathname,
+    response_type: "token",
+    scope: SCOPE,
+    prompt: "none",
+    include_granted_scopes: "true",
+    state: "dp_silent",
+  });
+  const hint = localStorage.getItem("dp_hint");
+  if (hint) q.set("login_hint", hint);
+  location.replace("https://accounts.google.com/o/oauth2/v2/auth?" + q.toString());
+  return true;
+}
+
 window.onGoogleLoaded = function () {
   if (DEMO || !window.google) return;
   tokenClient = google.accounts.oauth2.initTokenClient({
@@ -98,8 +143,7 @@ window.onGoogleLoaded = function () {
     callback: (resp) => {
       const p = pendingToken; pendingToken = null;
       if (resp.error) { p && p.reject(new Error(resp.error)); return; }
-      localStorage.setItem("dp_token", JSON.stringify({ access_token: resp.access_token, expires: Date.now() + resp.expires_in * 1000 }));
-      localStorage.setItem("dp_connected", "1");
+      storeToken(resp.access_token, resp.expires_in);
       p && p.resolve(resp.access_token);
     },
     error_callback: (err) => { const p = pendingToken; pendingToken = null; p && p.reject(new Error(err.type || "popup")); },
@@ -110,7 +154,10 @@ function requestToken() {
   return new Promise((resolve, reject) => {
     if (!tokenClient) { reject(new Error("Google ist noch nicht geladen")); return; }
     pendingToken = { resolve, reject };
-    tokenClient.requestAccessToken({ prompt: localStorage.getItem("dp_connected") ? "" : "consent" });
+    const opts = { prompt: localStorage.getItem("dp_connected") ? "" : "consent" };
+    const hint = localStorage.getItem("dp_hint");
+    if (hint) opts.login_hint = hint;
+    tokenClient.requestAccessToken(opts);
   });
 }
 
@@ -132,6 +179,10 @@ async function connect() {
 async function api(method, path, body) {
   if (DEMO) return demoApi(method, path, body);
   let token = savedToken();
+  if (!token && method !== "GET" && tokenClient) {
+    // beim Speichern: Anmeldung direkt nachholen (kurzes Google-Fenster, schließt sich selbst)
+    try { token = await requestToken(); showLogin(false); } catch (_) {}
+  }
   if (!token) { showLogin(true); throw new Error("login"); }
   const res = await fetch(API + path, {
     method,
@@ -150,7 +201,7 @@ function eventBody(key, day, untilDay) {
       summary: s.title,
       start: { date: day },
       end: { date: addDays(untilDay || day, 1) },
-      transparency: "transparent",
+      ...(key === "urlaub" ? { transparency: "transparent" } : {}),
       reminders: { useDefault: false },
     };
   }
@@ -178,14 +229,27 @@ async function loadMonth() {
     const data = await api("GET", "/events?" + q.toString());
     state.events = (data.items || []).filter((e) => e.status !== "cancelled");
     banner(DEMO ? DEMO_MSG : null);
+    if (!DEMO) try { localStorage.setItem(cacheKey(), JSON.stringify({ t: Date.now(), items: state.events })); } catch (_) {}
   } catch (e) {
-    if (e.message !== "login") banner("Kalender konnte nicht geladen werden. Internet da?");
+    // ohne Anmeldung/Internet: zuletzt geladenen Stand zeigen
+    const cached = readCache();
+    if (cached) {
+      state.events = cached.items;
+      const t = new Date(cached.t);
+      banner(`Gespeicherter Stand vom ${t.getDate()}.${t.getMonth() + 1}., ${pad(t.getHours())}:${pad(t.getMinutes())} Uhr. Zum Aktualisieren oben „Mit Google verbinden“.`);
+    } else {
+      state.events = [];
+      if (e.message !== "login") banner("Kalender konnte nicht geladen werden. Internet da?");
+    }
   } finally {
     setBusy(false);
     indexEvents();
     render();
   }
 }
+
+const cacheKey = () => `dp_cache_${state.year}-${pad(state.month + 1)}`;
+function readCache() { try { return JSON.parse(localStorage.getItem(cacheKey()) || "null"); } catch (_) { return null; } }
 
 function indexEvents() {
   state.byDay = {};
@@ -201,9 +265,16 @@ function indexEvents() {
   }
 }
 
-// Eine Schicht für einen Tag setzen. Eine andere Schicht am selben Tag wird ersetzt.
+// Was an einem Tag ersetzt wird: Früh/Spät/Nacht und eine eintägige Fortbildung (Urlaub bleibt)
+function replaceable(day) {
+  return (state.byDay[day] || []).filter((x) => WORK_SHIFTS.includes(x.key) ||
+    (x.key === "fb" && x.ev.start.date && x.ev.end.date === addDays(x.ev.start.date, 1)));
+}
+
+// Eine Schicht (oder FB) für einen Tag setzen. Was vorher an dem Tag stand, wird ersetzt.
 async function setShift(day, key) {
-  const existing = (state.byDay[day] || []).filter((x) => WORK_SHIFTS.includes(x.key));
+  if (key === "fb" && (state.byDay[day] || []).some((x) => x.key === "fb")) return;
+  const existing = replaceable(day);
   if (existing.length === 1 && existing[0].key === key) return;
   setBusy(true);
   try {
@@ -220,7 +291,7 @@ async function setShift(day, key) {
 }
 
 async function clearDay(day) {
-  const existing = (state.byDay[day] || []).filter((x) => WORK_SHIFTS.includes(x.key));
+  const existing = replaceable(day);
   if (!existing.length) return;
   await removeEvents(existing.map((x) => x.ev), `Schicht am ${shortDate(day)} gelöscht`);
 }
@@ -238,14 +309,15 @@ async function removeEvents(evs, msg) {
   } finally { setBusy(false); }
 }
 
-async function addVacation(from, to) {
+async function addAllDay(key, from, to) {
   if (to < from) { toast("Das Ende liegt vor dem Anfang"); return; }
+  const label = SHIFTS[key].label;
   setBusy(true);
   try {
-    const created = await api("POST", "/events", eventBody("urlaub", from, to));
+    const created = await api("POST", "/events", eventBody(key, from, to));
     state.events.push(created);
     indexEvents(); render();
-    toast(from === to ? `Urlaub am ${shortDate(from)} eingetragen` : `Urlaub ${shortDate(from)} bis ${shortDate(to)} eingetragen`);
+    toast(from === to ? `${label} am ${shortDate(from)} eingetragen` : `${label} ${shortDate(from)} bis ${shortDate(to)} eingetragen`);
   } catch (e) {
     if (e.message !== "login") toast("Speichern hat nicht geklappt");
   } finally { setBusy(false); }
@@ -259,7 +331,7 @@ function render() {
   const today = todayStr();
   const grid = document.getElementById("grid");
   grid.innerHTML = "";
-  const counts = { frueh: 0, spaet: 0, nacht: 0, urlaub: 0 };
+  const counts = { frueh: 0, spaet: 0, nacht: 0, urlaub: 0, fb: 0 };
 
   for (let i = 0; i < 42; i++) {
     const day = addDays(gridStart, i);
@@ -285,19 +357,37 @@ function render() {
       if (inMonth) counts[key]++;
     }
     if (entries.length) cell.classList.add("has-" + entries[0].key);
+    else if (isServiceWeekend(day)) {
+      const tag = document.createElement("span");
+      tag.className = "tag wedienst";
+      tag.textContent = "Dienst";
+      cell.appendChild(tag);
+      cell.classList.add("has-wedienst");
+    }
     cell.addEventListener("click", () => onDayTap(day));
     grid.appendChild(cell);
   }
 
   document.getElementById("summary").textContent =
-    `Diesen Monat: ${counts.frueh}× Früh · ${counts.spaet}× Spät · ${counts.nacht}× Nacht · ${counts.urlaub} Tage Urlaub`;
+    `Diesen Monat: ${counts.frueh}× Früh · ${counts.spaet}× Spät · ${counts.nacht}× Nacht · ${counts.urlaub} Tage Urlaub` +
+    (counts.fb ? ` · ${counts.fb}× FB` : "");
   renderStamps();
+}
+
+// Jedes zweite Wochenende (Sa + So) ab dem Samstag aus den Einstellungen
+function isServiceWeekend(day) {
+  if (!WEEKEND.on || !WEEKEND.anchor) return false;
+  const dow = parse(day).getUTCDay();
+  if (dow !== 6 && dow !== 0) return false;
+  const sat = dow === 6 ? day : addDays(day, -1);
+  const diff = Math.round((parse(sat) - parse(WEEKEND.anchor)) / 86400000);
+  return ((diff % 14) + 14) % 14 === 0;
 }
 
 function renderStamps() {
   const box = document.getElementById("stamps");
   box.innerHTML = "";
-  const opts = [...WORK_SHIFTS.map((k) => ({ key: k, label: SHIFTS[k].label, cls: SHIFTS[k].cls })), { key: "frei", label: "Frei", cls: "frei" }];
+  const opts = [...[...WORK_SHIFTS, "fb"].map((k) => ({ key: k, label: SHIFTS[k].label, cls: SHIFTS[k].cls })), { key: "frei", label: "Frei", cls: "frei" }];
   for (const o of opts) {
     const b = document.createElement("button");
     b.className = "stamp " + o.cls + (state.stamp === o.key ? " active" : "");
@@ -346,15 +436,17 @@ function openSheet(day) {
 
   const btns = document.getElementById("sheetButtons");
   btns.innerHTML = "";
-  for (const key of [...WORK_SHIFTS, "urlaub"]) {
+  for (const key of [...WORK_SHIFTS, "urlaub", "fb"]) {
     const s = SHIFTS[key];
     const b = document.createElement("button");
     b.className = "choice " + s.cls;
     b.innerHTML = `<b>${s.label}</b><small>${s.allDay ? "ganztägig" : `${s.start} – ${s.end}`}</small>`;
     b.addEventListener("click", () => {
-      if (key === "urlaub") {
-        const box = document.getElementById("vacationBox");
-        box.hidden = false;
+      if (s.allDay) {
+        state.rangeKey = key;
+        document.getElementById("vacationBox").hidden = false;
+        document.getElementById("vacationLabel").textContent = `${s.label === "FB" ? "Fortbildung" : s.label} bis einschließlich`;
+        document.getElementById("vacationSave").textContent = `${s.label === "FB" ? "Fortbildung" : s.label} eintragen`;
         const inp = document.getElementById("vacationEnd");
         inp.min = day; inp.value = day;
       } else { closeSheet(); setShift(day, key); }
@@ -396,6 +488,8 @@ function changeMonth(delta) {
 // ---------- Einstellungen ----------
 function openSettings() {
   document.getElementById("setName").value = PLAN_NAME;
+  document.getElementById("setWeekendOn").checked = WEEKEND.on;
+  document.getElementById("setWeekendAnchor").value = WEEKEND.anchor;
   const box = document.getElementById("settingsShifts");
   box.innerHTML = "";
   for (const [key, s] of Object.entries(SHIFTS)) {
@@ -446,7 +540,11 @@ function saveSettings() {
     out[key] = { ...(old[key] || {}), ...entry };
   }
   const name = document.getElementById("setName").value.trim() || "Sandra";
-  localStorage.setItem("dp_settings", JSON.stringify({ shifts: out, name }));
+  let anchor = document.getElementById("setWeekendAnchor").value || DEFAULT_WEEKEND.anchor;
+  const dow = parse(anchor).getUTCDay();
+  if (dow !== 6) anchor = addDays(anchor, dow === 0 ? -1 : 6 - dow);   // auf den Samstag legen
+  const weekend = { on: document.getElementById("setWeekendOn").checked, anchor };
+  localStorage.setItem("dp_settings", JSON.stringify({ shifts: out, name, weekend }));
   loadSettings();
   document.getElementById("settings").hidden = true;
   indexEvents(); render();
@@ -455,6 +553,8 @@ function saveSettings() {
 
 function resetSettings() {
   document.getElementById("setName").value = "Sandra";
+  document.getElementById("setWeekendOn").checked = DEFAULT_WEEKEND.on;
+  document.getElementById("setWeekendAnchor").value = DEFAULT_WEEKEND.anchor;
   for (const card of document.querySelectorAll("#settingsShifts .set-shift")) {
     const def = DEFAULT_SHIFTS[card.dataset.key];
     card.querySelector('[data-f="title"]').value = def.title;
@@ -510,12 +610,14 @@ function init() {
   document.getElementById("sheetBackdrop").addEventListener("click", closeSheet);
   document.getElementById("vacationSave").addEventListener("click", () => {
     const from = state.sheetDay, to = document.getElementById("vacationEnd").value || from;
-    closeSheet(); addVacation(from, to);
+    closeSheet(); addAllDay(state.rangeKey || "urlaub", from, to);
   });
 
   if (DEMO) banner(DEMO_MSG);
+  readRedirectToken();
   render();
-  if (DEMO || savedToken()) loadMonth(); else showLogin(true);
+  if (DEMO || savedToken()) loadMonth();
+  else if (!trySilentLogin()) { showLogin(true); loadMonth(); }   // zeigt den gespeicherten Stand
 
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
 }

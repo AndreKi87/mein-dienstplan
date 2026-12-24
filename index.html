@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <header class="topbar">
@@ -45,7 +45,7 @@
     <div id="sheetExisting"></div>
     <div class="sheet-buttons" id="sheetButtons"></div>
     <div class="vacation" id="vacationBox" hidden>
-      <label>Urlaub bis einschließlich
+      <label><span id="vacationLabel">Urlaub bis einschließlich</span>
         <input type="date" id="vacationEnd">
       </label>
       <button class="primary" id="vacationSave">Urlaub eintragen</button>
@@ -58,6 +58,11 @@
     <p class="hint">Gilt für neue Einträge. Schon eingetragene Schichten im Kalender bleiben, wie sie sind.</p>
     <div class="set-shift frei">
       <label class="wide">Name im Papier-Dienstplan (für Foto-Import einer Tabelle mit allen Kolleginnen)<input type="text" id="setName" placeholder="z. B. Sandra"></label>
+    </div>
+    <div class="set-shift frei">
+      <h3>Dienstwochenenden</h3>
+      <label class="wide check"><input type="checkbox" id="setWeekendOn"> Jedes zweite Wochenende als „Dienst“ markieren (nur in der App, solange dort noch keine Schicht steht)</label>
+      <label class="wide">Ein Samstag mit Dienst<input type="date" id="setWeekendAnchor"></label>
     </div>
     <div id="settingsShifts"></div>
     <div class="settings-actions">
@@ -98,9 +103,9 @@
 
   <div class="toast" id="toast" hidden></div>
 
-  <script src="config.js?v=8"></script>
-  <script src="app.js?v=8"></script>
-  <script src="import.js?v=8"></script>
+  <script src="config.js?v=9"></script>
+  <script src="app.js?v=9"></script>
+  <script src="import.js?v=9"></script>
   <script src="https://accounts.google.com/gsi/client" async defer onload="window.onGoogleLoaded && window.onGoogleLoaded()"></script>
 </body>
 </html>
